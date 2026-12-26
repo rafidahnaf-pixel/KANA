@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 212" width="1280" height="212" role="img" aria-labelledby="palette-title palette-desc">
+  <title id="palette-title">KANA colour palette</title>
+  <desc id="palette-desc">Nine design tokens: Terracotta #B0613C, Clay Deep #8F4828, Clay Soft #F0DCD0, Sand #E3CFB2, Gold #BB8A48, Paper #F3EEE5, Ink #1C1A17, Sage #3F6A4F and Brick #A33A27.</desc>
+
+  <rect x="0.75" y="0.75" width="1278.5" height="210.5" rx="26" fill="#faf7f1" stroke="#e9e1d5" stroke-width="1.5"/>
+
+  <g font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <path d="M42 15 C43.4 21 46 23.6 52 25 C46 26.4 43.4 29 42 35 C40.6 29 38 26.4 32 25 C38 23.6 40.6 21 42 15 Z" fill="#b0613c" transform="translate(0 16)"/>
+    <text x="58" y="48" font-size="11.5" font-weight="700" letter-spacing="2.6" fill="#766d62">KANA PALETTE — INK, PAPER, CLAY &amp; GOLD, WITH SAGE AND BRICK FOR STATUS</text>
+
+    <!-- 01 Terracotta -->
+    <rect x="36" y="68" width="120" height="74" rx="16" fill="#b0613c"/>
+    <text x="36" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Terracotta</text>
+    <text x="36" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#B0613C</text>
+
+    <!-- 02 Clay Deep -->
+    <rect x="172" y="68" width="120" height="74" rx="16" fill="#8f4828"/>
+    <text x="172" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Clay Deep</text>
+    <text x="172" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#8F4828</text>
+
+    <!-- 03 Clay Soft -->
+    <rect x="308.75" y="68.75" width="118.5" height="72.5" rx="15.25" fill="#f0dcd0" stroke="#e3cfb2" stroke-width="1.5"/>
+    <text x="308" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Clay Soft</text>
+    <text x="308" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#F0DCD0</text>
+
+    <!-- 04 Sand -->
+    <rect x="444" y="68" width="120" height="74" rx="16" fill="#e3cfb2"/>
+    <text x="444" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Sand</text>
+    <text x="444" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#E3CFB2</text>
+
+    <!-- 05 Gold -->
+    <rect x="580" y="68" width="120" height="74" rx="16" fill="#bb8a48"/>
+    <text x="580" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Gold</text>
+    <text x="580" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#BB8A48</text>
+
+    <!-- 06 Paper -->
+    <rect x="716.75" y="68.75" width="118.5" height="72.5" rx="15.25" fill="#f3eee5" stroke="#d9cfc0" stroke-width="1.5"/>
+    <text x="716" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Paper</text>
+    <text x="716" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#F3EEE5</text>
+
+    <!-- 07 Ink -->
+    <rect x="852" y="68" width="120" height="74" rx="16" fill="#1c1a17"/>
+    <text x="852" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Ink</text>
+    <text x="852" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#1C1A17</text>
+
+    <!-- 08 Sage -->
+    <rect x="988" y="68" width="120" height="74" rx="16" fill="#3f6a4f"/>
+    <text x="988" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Sage</text>
+    <text x="988" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#3F6A4F</text>
+
+    <!-- 09 Brick -->
+    <rect x="1124" y="68" width="120" height="74" rx="16" fill="#a33a27"/>
+    <text x="1124" y="168" font-size="12.5" font-weight="700" fill="#1c1a17">Brick</text>
+    <text x="1124" y="186" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" fill="#766d62">#A33A27</text>
+  </g>
+</svg>
