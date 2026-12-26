@@ -1,0 +1,821 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { randomBytes, randomInt } from 'node:crypto'
+import express from 'express'
+import helmet from 'helmet'
+import {
+  MAX_PRODUCT_STOCK,
+  cloneSeedCatalog,
+  normalizeProductInput,
+  sanitizeProduct,
+} from '../src/data/catalog.js'
+import { FREE_SHIPPING_THRESHOLD, MAX_QTY_PER_ITEM } from '../src/data/products.js'
+import { PAYMENT_METHODS, PROVINCES, SHIPPING_OPTIONS } from '../src/data/content.js'
+import {
+  clearSessionCookie,
+  createSessionToken,
+  hashToken,
+  parseCookies,
+  sessionCookie,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  verifyPassword,
+  hashPassword,
+} from './security.js'
+import {
+  deleteProductRow,
+  findUserByEmail,
+  getOrderRow,
+  getProduct,
+  insertProduct,
+  listAllOrders,
+  listOrdersForUser,
+  listProducts,
+  publicUser,
+  replaceCatalog,
+  runInTransaction,
+  serializeOrder,
+  updateProductRow,
+} from './db.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const USER_ID_PATTERN = /^[a-z0-9-]+$/
+
+const ORDER_STATUSES = ['processing', 'packed', 'shipped', 'completed', 'cancelled']
+const STATUS_LABELS = {
+  processing: 'Diproses',
+  packed: 'Dikemas',
+  shipped: 'Dikirim',
+  completed: 'Selesai',
+  cancelled: 'Dibatalkan',
+}
+const NEXT_STATUSES = {
+  processing: ['packed', 'cancelled'],
+  packed: ['shipped', 'cancelled'],
+  shipped: ['completed'],
+  completed: [],
+  cancelled: [],
+}
+const DEFAULT_STATUS_NOTES = {
+  processing: 'Pesanan diterima dan menunggu diproses.',
+  packed: 'Pesanan sedang dikemas oleh tim KANA.',
+  shipped: 'Pesanan telah diserahkan ke kurir.',
+  completed: 'Pesanan telah diterima pelanggan.',
+  cancelled: 'Pesanan dibatalkan; stok produk dikembalikan.',
+}
+const SHIPPING_DAYS = { reguler: 4, ekspres: 2, prioritas: 1 }
+const SESSION_SECURE =
+  process.env.KANA_COOKIE_SECURE === '1' || process.env.KANA_COOKIE_SECURE === 'true'
+
+class HttpError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message)
+    this.status = status
+    this.extra = extra
+  }
+}
+
+function fail(status, message, extra = {}) {
+  throw new HttpError(status, message, extra)
+}
+
+function cleanText(value, max = 300) {
+  if (typeof value !== 'string' && typeof value !== 'number') return ''
+  return String(value).trim().slice(0, max)
+}
+
+function bodyObject(req) {
+  return req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+}
+
+function normalizeEmail(value) {
+  return cleanText(value, 254).toLowerCase()
+}
+
+function phoneDigits(value) {
+  return String(value || '').replace(/\D/g, '')
+}
+
+function addBusinessDaysInJakarta(now, days) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+  const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  const date = new Date(Date.UTC(Number(lookup.year), Number(lookup.month) - 1, Number(lookup.day)))
+  let added = 0
+  while (added < days) {
+    date.setUTCDate(date.getUTCDate() + 1)
+    const weekday = date.getUTCDay()
+    if (weekday !== 0 && weekday !== 6) added += 1
+  }
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
+}
+
+function jakartaDateCode(now) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: '2-digit',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+  const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  return `${lookup.year}${lookup.month}${lookup.day}`
+}
+
+function generateOrderId(db, now) {
+  const date = jakartaDateCode(now)
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const id = `KN-${date}-${randomInt(100000, 1000000)}`
+    if (!getOrderRow(db, id)) return id
+  }
+  return `KN-${date}-${randomBytes(4).toString('hex').toUpperCase()}`
+}
+
+function publicCatalogProducts(db) {
+  return listProducts(db, { includeDrafts: false })
+}
+
+function adminCatalogProducts(db) {
+  return listProducts(db, { includeDrafts: true })
+}
+
+function validateRegistration(db, input) {
+  const source = input && typeof input === 'object' ? input : {}
+  const name = cleanText(source.name, 200).replace(/\s+/g, ' ')
+  const email = normalizeEmail(source.email)
+  const phone = cleanText(source.phone, 40)
+  const password = typeof source.password === 'string' ? source.password : ''
+  const confirmPassword = typeof source.confirmPassword === 'string' ? source.confirmPassword : ''
+  const errors = {}
+
+  if (name.length < 3) errors.name = 'Nama lengkap minimal 3 karakter.'
+  else if (name.length > 60) errors.name = 'Nama lengkap maksimal 60 karakter.'
+
+  if (!email) errors.email = 'Email wajib diisi.'
+  else if (!EMAIL_PATTERN.test(email)) {
+    errors.email = 'Masukkan alamat email yang valid, contoh: nama@email.com.'
+  } else if (findUserByEmail(db, email)) {
+    errors.email = 'Email ini sudah terdaftar. Silakan masuk dengan akun tersebut.'
+  }
+
+  if (phone) {
+    const digits = phoneDigits(phone)
+    if (digits.length < 9 || digits.length > 15) {
+      errors.phone = 'Nomor telepon harus 9–15 digit angka.'
+    }
+  }
+
+  if (!password) errors.password = 'Kata sandi wajib dibuat.'
+  else if (password.length < 8) errors.password = 'Kata sandi minimal 8 karakter.'
+  else if (password.length > 72) errors.password = 'Kata sandi maksimal 72 karakter.'
+  else if (!/(?=.*[A-Za-z])(?=.*\d)/.test(password)) {
+    errors.password = 'Kata sandi harus mengandung setidaknya satu huruf dan satu angka.'
+  }
+
+  if (!confirmPassword) errors.confirmPassword = 'Ulangi kata sandi Anda.'
+  else if (confirmPassword !== password) errors.confirmPassword = 'Konfirmasi kata sandi belum sama.'
+
+  return { errors, value: { name, email, phone, password } }
+}
+
+function validateCustomer(input) {
+  const source = input && typeof input === 'object' ? input : {}
+  const errors = {}
+  const fullName = cleanText(source.fullName, 120).replace(/\s+/g, ' ')
+  const email = normalizeEmail(source.email)
+  const phone = cleanText(source.phone, 40)
+  const address = cleanText(source.address, 500)
+  const city = cleanText(source.city, 100)
+  const province = cleanText(source.province, 80)
+  const postalCode = cleanText(source.postalCode, 10)
+  const notes = cleanText(source.notes, 300)
+
+  if (fullName.length < 3) errors.fullName = 'Nama lengkap minimal 3 karakter.'
+  if (!EMAIL_PATTERN.test(email)) {
+    errors.email = 'Masukkan alamat email yang valid, contoh: nama@email.com.'
+  }
+  const digits = phoneDigits(phone)
+  if (digits.length < 9 || digits.length > 15) {
+    errors.phone = 'Nomor telepon harus terdiri dari 9–15 digit angka.'
+  }
+  if (address.length < 10) {
+    errors.address = 'Tulis alamat lengkap: nama jalan, nomor rumah, dan RT/RW.'
+  }
+  if (city.length < 2) errors.city = 'Nama kota atau kabupaten wajib diisi.'
+  if (!PROVINCES.includes(province)) errors.province = 'Pilih provinsi pengiriman.'
+  if (!/^\d{5}$/.test(postalCode)) errors.postalCode = 'Kode pos harus 5 digit angka.'
+
+  if (Object.keys(errors).length > 0) {
+    fail(422, 'Periksa kembali data pengiriman Anda.', { errors })
+  }
+  return { fullName, email, phone, address, city, province, postalCode, notes }
+}
+
+function parseOrderLines(rawItems) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    fail(422, 'Tas belanja kosong. Tambahkan produk sebelum membuat pesanan.')
+  }
+  if (rawItems.length > 50) fail(422, 'Jumlah baris pesanan melebihi batas yang didukung.')
+  return rawItems.map((raw) => {
+    const item = raw && typeof raw === 'object' ? raw : {}
+    const productId = cleanText(item.productId, 100)
+    const color = cleanText(item.color, 80)
+    const qty = Number(item.qty)
+    if (!productId || !color) {
+      fail(422, 'Ada item tas yang tidak lengkap. Muat ulang halaman lalu coba lagi.')
+    }
+    if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY_PER_ITEM) {
+      fail(422, `Jumlah setiap produk harus 1–${MAX_QTY_PER_ITEM} unit.`)
+    }
+    return { productId, color, qty }
+  })
+}
+
+function insertEvent(db, orderId, { status, note, actorId, actorName, actorRole, createdAt }) {
+  db.prepare(
+    `INSERT INTO order_events (order_id, status, note, actor_id, actor_name, actor_role, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(orderId, status, note, actorId || null, actorName, actorRole, createdAt)
+}
+
+function aggregateItems(items) {
+  const totals = new Map()
+  items.forEach((item) => {
+    const id = item.id ?? item.productId
+    totals.set(id, (totals.get(id) || 0) + (Number(item.qty) || 0))
+  })
+  return totals
+}
+
+function restockOrder(db, orderRow) {
+  let items = []
+  try {
+    items = JSON.parse(orderRow.items_json)
+  } catch {
+    items = []
+  }
+  aggregateItems(items).forEach((qty, productId) => {
+    const product = getProduct(db, productId)
+    if (!product) return
+    product.stock = Math.min(MAX_PRODUCT_STOCK, Math.max(0, product.stock) + qty)
+    updateProductRow(db, product)
+  })
+}
+
+function getAdminOrder(db, id) {
+  const row = db
+    .prepare(
+      `SELECT o.*, u.name AS account_name, u.email AS account_email
+       FROM orders o JOIN users u ON u.id = o.user_id
+       WHERE o.id = ?`,
+    )
+    .get(String(id))
+  return row ? serializeOrder(db, row, { includeAccount: true }) : null
+}
+
+function createFailureLimiter({ windowMs = 10 * 60 * 1000, max = 8 } = {}) {
+  const attempts = new Map()
+  function prune(now) {
+    attempts.forEach((entry, key) => {
+      if (entry.resetAt <= now) attempts.delete(key)
+    })
+  }
+  return {
+    isBlocked(key, now = Date.now()) {
+      prune(now)
+      const entry = attempts.get(key)
+      return Boolean(entry && entry.count >= max && entry.resetAt > now)
+    },
+    fail(key, now = Date.now()) {
+      prune(now)
+      const entry = attempts.get(key)
+      if (!entry || entry.resetAt <= now) attempts.set(key, { count: 1, resetAt: now + windowMs })
+      else entry.count += 1
+    },
+    reset(key) {
+      attempts.delete(key)
+    },
+  }
+}
+
+export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) {
+  if (!db) throw new Error('createApp membutuhkan koneksi database.')
+
+  const app = express()
+  const loginLimiter = createFailureLimiter({ max: 8, windowMs: 10 * 60 * 1000 })
+  const registerLimiter = createFailureLimiter({ max: 20, windowMs: 10 * 60 * 1000 })
+
+  app.disable('x-powered-by')
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          'default-src': ["'self'"],
+          'script-src': ["'self'"],
+          'style-src': ["'self'", "'unsafe-inline'"],
+          'img-src': ["'self'", 'data:', 'blob:'],
+          // Font @fontsource dapat di-inline Vite sebagai data URL saat build produksi.
+          'font-src': ["'self'", 'data:'],
+          'connect-src': ["'self'"],
+          'object-src': ["'none'"],
+          'base-uri': ["'self'"],
+          'form-action': ["'self'"],
+          'frame-ancestors': ["'none'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      strictTransportSecurity: process.env.KANA_HSTS === '1' ? undefined : false,
+    }),
+  )
+  app.use(express.json({ limit: '256kb' }))
+
+  // Semua respons API bersifat dinamis dan tidak boleh di-cache peramban/proksi.
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store')
+    next()
+  })
+
+  /* ── Sesi ────────────────────────────────────────────────── */
+  app.use((req, _res, next) => {
+    const cookies = parseCookies(req.headers.cookie)
+    const token = cookies[SESSION_COOKIE]
+    if (!token) return next()
+    const tokenHash = hashToken(token)
+    const row = db
+      .prepare(
+        `SELECT u.*, s.expires_at
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ?`,
+      )
+      .get(tokenHash)
+    if (!row) return next()
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash)
+      return next()
+    }
+    req.user = publicUser(row)
+    req.sessionTokenHash = tokenHash
+    return next()
+  })
+
+  function issueSession(res, userId) {
+    const token = createSessionToken()
+    const now = new Date()
+    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS)
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now.toISOString())
+    db.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+    ).run(hashToken(token), userId, now.toISOString(), expiresAt.toISOString())
+    res.setHeader('Set-Cookie', sessionCookie(token, { secure: SESSION_SECURE, maxAgeMs: SESSION_TTL_MS }))
+  }
+
+  function requireAuth(req, _res, next) {
+    if (!req.user) return next(new HttpError(401, 'Silakan masuk terlebih dahulu.'))
+    return next()
+  }
+
+  function requireRole(role) {
+    return (req, _res, next) => {
+      if (!req.user) return next(new HttpError(401, 'Silakan masuk terlebih dahulu.'))
+      if (req.user.role !== role) {
+        return next(
+          new HttpError(
+            403,
+            role === 'admin'
+              ? 'Akses ditolak. Fitur ini khusus akun Admin.'
+              : 'Akses ditolak. Fitur ini khusus akun User.',
+          ),
+        )
+      }
+      return next()
+    }
+  }
+
+  /* ── Kesehatan ───────────────────────────────────────────── */
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'kana-api' })
+  })
+
+  /* ── Autentikasi ─────────────────────────────────────────── */
+  app.get('/api/auth/me', (req, res) => {
+    res.json({ user: req.user || null })
+  })
+
+  app.post('/api/auth/login', (req, res) => {
+    const key = req.ip || 'local'
+    if (loginLimiter.isBlocked(key)) {
+      fail(429, 'Terlalu banyak percobaan masuk yang gagal. Tunggu beberapa menit lalu coba lagi.')
+    }
+    const body = bodyObject(req)
+    const email = normalizeEmail(body.email)
+    const password = typeof body.password === 'string' ? body.password : ''
+    if (!email || !password) fail(422, 'Email dan kata sandi wajib diisi.')
+
+    const record = findUserByEmail(db, email)
+    if (!record || !verifyPassword(password, record.password_hash)) {
+      loginLimiter.fail(key)
+      fail(401, 'Email atau kata sandi tidak sesuai. Periksa kembali, lalu coba lagi.')
+    }
+    loginLimiter.reset(key)
+    issueSession(res, record.id)
+    res.json({ user: publicUser(record) })
+  })
+
+  app.post('/api/auth/register', (req, res) => {
+    const key = req.ip || 'local'
+    if (registerLimiter.isBlocked(key)) {
+      fail(429, 'Terlalu banyak percobaan pendaftaran. Tunggu beberapa menit lalu coba lagi.')
+    }
+    const { errors, value } = validateRegistration(db, bodyObject(req))
+    if (Object.keys(errors).length > 0) {
+      registerLimiter.fail(key)
+      fail(422, 'Periksa kembali data pendaftaran Anda.', { errors })
+    }
+    let id
+    do {
+      id = `u-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+    } while (db.prepare('SELECT id FROM users WHERE id = ?').get(id) || !USER_ID_PATTERN.test(id))
+
+    try {
+      db.prepare(
+        `INSERT INTO users (id, name, email, phone, role, password_hash, created_at)
+         VALUES (?, ?, ?, ?, 'user', ?, ?)`,
+      ).run(
+        id,
+        value.name,
+        value.email,
+        value.phone,
+        hashPassword(value.password),
+        new Date().toISOString(),
+      )
+    } catch {
+      fail(409, 'Email ini sudah terdaftar. Silakan masuk dengan akun tersebut.', {
+        errors: { email: 'Email ini sudah terdaftar. Silakan masuk dengan akun tersebut.' },
+      })
+    }
+    const record = db.prepare('SELECT * FROM users WHERE id = ?').get(id)
+    issueSession(res, id)
+    res.status(201).json({ user: publicUser(record) })
+  })
+
+  app.post('/api/auth/logout', (req, res) => {
+    if (req.sessionTokenHash) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.sessionTokenHash)
+    }
+    res.setHeader('Set-Cookie', clearSessionCookie({ secure: SESSION_SECURE }))
+    res.json({ ok: true })
+  })
+
+  /* ── Katalog publik ──────────────────────────────────────── */
+  app.get('/api/products', (req, res) => {
+    let products
+    if (req.query.scope === 'all') {
+      if (!req.user) fail(401, 'Silakan masuk sebagai Admin untuk melihat seluruh katalog.')
+      if (req.user.role !== 'admin') fail(403, 'Akses ditolak. Katalog lengkap khusus akun Admin.')
+      products = adminCatalogProducts(db)
+    } else {
+      products = publicCatalogProducts(db)
+    }
+    res.json({ products })
+  })
+
+  /* ── Katalog admin ───────────────────────────────────────── */
+  app.post('/api/admin/products', requireRole('admin'), (req, res) => {
+    const all = adminCatalogProducts(db)
+    const result = normalizeProductInput(bodyObject(req), all, null)
+    if (!result.ok) fail(422, 'Periksa kembali isian produk.', { errors: result.errors })
+    insertProduct(db, result.product)
+    res.status(201).json({ product: result.product })
+  })
+
+  app.put('/api/admin/products/:id', requireRole('admin'), (req, res) => {
+    const id = String(req.params.id || '')
+    const existing = getProduct(db, id)
+    if (!existing) fail(404, 'Produk yang ingin diubah tidak ditemukan. Mungkin sudah dihapus.')
+    const all = adminCatalogProducts(db)
+    const result = normalizeProductInput(bodyObject(req), all, id)
+    if (!result.ok) fail(422, 'Periksa kembali isian produk.', { errors: result.errors })
+    if (!updateProductRow(db, result.product)) {
+      fail(404, 'Produk yang ingin diubah tidak ditemukan. Mungkin sudah dihapus.')
+    }
+    res.json({ product: result.product })
+  })
+
+  app.delete('/api/admin/products/:id', requireRole('admin'), (req, res) => {
+    const existing = getProduct(db, req.params.id)
+    if (!existing) fail(404, 'Produk sudah tidak tersedia di katalog.')
+    deleteProductRow(db, req.params.id)
+    res.json({ product: existing })
+  })
+
+  app.post('/api/admin/products/restore', requireRole('admin'), (req, res) => {
+    const body = bodyObject(req)
+    const product = sanitizeProduct(body.product)
+    if (!product) fail(422, 'Data produk tidak valid untuk dikembalikan ke katalog.')
+    const all = adminCatalogProducts(db)
+    if (all.some((item) => item.id === product.id || item.slug === product.slug)) {
+      fail(409, `${product.name} sudah ada kembali di katalog.`)
+    }
+    insertProduct(db, product)
+    res.status(201).json({ product })
+  })
+
+  app.post('/api/admin/catalog/reset', requireRole('admin'), (_req, res) => {
+    replaceCatalog(db, cloneSeedCatalog())
+    res.json({ products: adminCatalogProducts(db) })
+  })
+
+  /* ── Pesanan user ────────────────────────────────────────── */
+  app.post('/api/orders', requireRole('user'), (req, res) => {
+    const body = bodyObject(req)
+    const customer = validateCustomer(body.customer)
+    const shippingId = cleanText(body.shippingId, 40)
+    const paymentId = cleanText(body.paymentId, 40)
+    const shippingOption = SHIPPING_OPTIONS.find((option) => option.id === shippingId)
+    if (!shippingOption) fail(422, 'Pilih metode pengiriman yang tersedia.')
+    const payment = PAYMENT_METHODS.find((method) => method.id === paymentId)
+    if (!payment) fail(422, 'Pilih metode pembayaran yang tersedia.')
+    const isGift = Boolean(body.isGift)
+    const giftNote = isGift ? cleanText(body.giftNote, 160) : ''
+    const rawLines = parseOrderLines(body.items)
+    const now = new Date()
+    const createdAt = now.toISOString()
+    const estimatedDelivery = addBusinessDaysInJakarta(
+      now,
+      SHIPPING_DAYS[shippingOption.id] || 3,
+    )
+
+    const order = runInTransaction(db, () => {
+      const products = new Map()
+      const requested = new Map()
+      const items = []
+
+      rawLines.forEach((line) => {
+        let product = products.get(line.productId)
+        if (!product) {
+          product = getProduct(db, line.productId)
+          if (product) products.set(line.productId, product)
+        }
+        if (!product || product.status !== 'active') {
+          fail(409, 'Ada produk di tas yang sudah tidak tersedia di katalog. Hapus produk tersebut lalu coba lagi.')
+        }
+        if (!product.colors.some((color) => color.name === line.color)) {
+          fail(409, `Pilihan warna untuk ${product.name} sudah tidak tersedia. Perbarui tas Anda.`)
+        }
+        requested.set(product.id, (requested.get(product.id) || 0) + line.qty)
+        items.push({
+          id: product.id,
+          name: product.name,
+          category: product.category,
+          color: line.color,
+          qty: line.qty,
+          price: product.price,
+          image: product.images[0],
+        })
+      })
+
+      requested.forEach((totalQty, productId) => {
+        const product = products.get(productId)
+        if (product.stock < totalQty) {
+          fail(
+            409,
+            product.stock <= 0
+              ? `Stok ${product.name} sudah habis. Hapus produk tersebut dari tas untuk melanjutkan.`
+              : `Stok ${product.name} tidak mencukupi. Tersisa ${product.stock} unit, sedangkan jumlah di tas ${totalQty} unit.`,
+            { code: 'INSUFFICIENT_STOCK', productId },
+          )
+        }
+      })
+
+      const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0)
+      const shippingCost = shippingOption.cost(subtotal, FREE_SHIPPING_THRESHOLD)
+      const total = subtotal + shippingCost
+      const itemCount = items.reduce((sum, item) => sum + item.qty, 0)
+      const id = generateOrderId(db, now)
+
+      db.prepare(
+        `INSERT INTO orders (
+           id, user_id, status, customer_json, items_json, subtotal, shipping_cost, total,
+           item_count, shipping_id, shipping_label, shipping_eta, payment_id, payment_label,
+           is_gift, gift_note, estimated_delivery, created_at, updated_at
+         ) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        req.user.id,
+        JSON.stringify(customer),
+        JSON.stringify(items),
+        subtotal,
+        shippingCost,
+        total,
+        itemCount,
+        shippingOption.id,
+        shippingOption.label,
+        shippingOption.eta,
+        payment.id,
+        payment.label,
+        isGift ? 1 : 0,
+        giftNote,
+        estimatedDelivery,
+        createdAt,
+        createdAt,
+      )
+
+      insertEvent(db, id, {
+        status: 'processing',
+        note: DEFAULT_STATUS_NOTES.processing,
+        actorId: req.user.id,
+        actorName: req.user.name,
+        actorRole: 'user',
+        createdAt,
+      })
+
+      requested.forEach((totalQty, productId) => {
+        const product = products.get(productId)
+        product.stock = Math.max(0, product.stock - totalQty)
+        if (!updateProductRow(db, product)) {
+          fail(409, `Stok ${product.name} berubah saat pesanan diproses. Coba lagi.`)
+        }
+      })
+
+      return getOrderRow(db, id)
+    })
+
+    res.status(201).json({ order: serializeOrder(db, order) })
+  })
+
+  app.get('/api/orders', requireRole('user'), (req, res) => {
+    const orders = listOrdersForUser(db, req.user.id).map((row) => serializeOrder(db, row))
+    res.json({ orders })
+  })
+
+  app.post('/api/orders/:id/cancel', requireRole('user'), (req, res) => {
+    const orderId = String(req.params.id || '')
+    const existing = getOrderRow(db, orderId)
+    if (!existing || existing.user_id !== req.user.id) {
+      fail(404, 'Pesanan tidak ditemukan di akun Anda.')
+    }
+
+    const updated = runInTransaction(db, () => {
+      const row = getOrderRow(db, orderId)
+      if (!row || row.user_id !== req.user.id) fail(404, 'Pesanan tidak ditemukan di akun Anda.')
+      if (row.status !== 'processing') {
+        fail(
+          409,
+          `Pesanan hanya dapat dibatalkan saat berstatus Diproses. Status saat ini: ${STATUS_LABELS[row.status] || row.status}.`,
+        )
+      }
+      restockOrder(db, row)
+      const updatedAt = new Date().toISOString()
+      db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?").run(
+        updatedAt,
+        orderId,
+      )
+      insertEvent(db, orderId, {
+        status: 'cancelled',
+        note: 'Pesanan dibatalkan oleh pembeli; stok produk dikembalikan.',
+        actorId: req.user.id,
+        actorName: req.user.name,
+        actorRole: 'user',
+        createdAt: updatedAt,
+      })
+      return getOrderRow(db, orderId)
+    })
+
+    res.json({ order: serializeOrder(db, updated) })
+  })
+
+  /* ── Pesanan admin ───────────────────────────────────────── */
+  app.get('/api/admin/orders', requireRole('admin'), (_req, res) => {
+    const orders = listAllOrders(db).map((row) =>
+      serializeOrder(db, row, { includeAccount: true }),
+    )
+    const summary = {
+      total: orders.length,
+      processing: 0,
+      packed: 0,
+      shipped: 0,
+      completed: 0,
+      cancelled: 0,
+    }
+    orders.forEach((order) => {
+      if (summary[order.status] !== undefined) summary[order.status] += 1
+    })
+    res.json({ orders, summary })
+  })
+
+  app.get('/api/admin/orders/:id', requireRole('admin'), (req, res) => {
+    const order = getAdminOrder(db, req.params.id)
+    if (!order) fail(404, 'Pesanan tidak ditemukan.')
+    res.json({ order })
+  })
+
+  app.patch('/api/admin/orders/:id/status', requireRole('admin'), (req, res) => {
+    const orderId = String(req.params.id || '')
+    const body = bodyObject(req)
+    const target = cleanText(body.status, 30)
+    if (!ORDER_STATUSES.includes(target)) fail(422, 'Status pesanan tidak dikenal.')
+    const note = cleanText(body.note, 240)
+
+    const updated = runInTransaction(db, () => {
+      const row = getOrderRow(db, orderId)
+      if (!row) fail(404, 'Pesanan tidak ditemukan.')
+      const current = row.status
+      if (current === target) {
+        fail(409, `Pesanan sudah berstatus ${STATUS_LABELS[target]}.`)
+      }
+      if (!NEXT_STATUSES[current]?.includes(target)) {
+        fail(
+          409,
+          `Status tidak dapat diubah dari ${STATUS_LABELS[current] || current} ke ${STATUS_LABELS[target] || target}. Ikuti alur pemrosesan pesanan.`,
+        )
+      }
+
+      if (target === 'cancelled') restockOrder(db, row)
+      const updatedAt = new Date().toISOString()
+      db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(
+        target,
+        updatedAt,
+        orderId,
+      )
+      insertEvent(db, orderId, {
+        status: target,
+        note: note || DEFAULT_STATUS_NOTES[target],
+        actorId: req.user.id,
+        actorName: req.user.name,
+        actorRole: 'admin',
+        createdAt: updatedAt,
+      })
+      return getAdminOrder(db, orderId)
+    })
+
+    res.json({ order: updated })
+  })
+
+  /* ── API 404 ─────────────────────────────────────────────── */
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' })
+  })
+
+  /* ── Frontend hasil build ────────────────────────────────── */
+  const indexFile = path.join(distDir, 'index.html')
+  if (fs.existsSync(indexFile)) {
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders(res, filePath) {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+          }
+        },
+      }),
+    )
+    app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache')
+      res.sendFile(indexFile)
+    })
+  } else {
+    app.get('/', (_req, res) => {
+      res
+        .status(503)
+        .type('text/plain')
+        .send('Frontend belum dibangun. Jalankan "npm run build" lalu mulai server ini lagi.')
+    })
+  }
+
+  /* ── Penanganan galat ────────────────────────────────────── */
+  // eslint-disable-next-line no-unused-vars
+  app.use((error, req, res, _next) => {
+    if (res.headersSent) return
+    if (error instanceof HttpError) {
+      res.status(error.status).json({ error: error.message, ...error.extra })
+      return
+    }
+    if (error?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Format permintaan tidak valid.' })
+      return
+    }
+    if (error?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Data yang dikirim terlalu besar.' })
+      return
+    }
+    console.error('[KANA API]', error)
+    res.status(500).json({ error: 'Terjadi kendala di server. Silakan coba lagi beberapa saat.' })
+  })
+
+  return app
+}
+
+export { ORDER_STATUSES, STATUS_LABELS, NEXT_STATUSES }
