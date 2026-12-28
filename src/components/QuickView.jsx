@@ -2,7 +2,16 @@ import { X } from 'lucide-react'
 import { useEscape, useFocusTrap } from '../hooks'
 import ProductPurchase from './ProductPurchase'
 
-export default function QuickView({ product, wished, onClose, onAdd, onToggleWishlist }) {
+export default function QuickView({
+  product,
+  wished,
+  onClose,
+  onAdd,
+  onToggleWishlist,
+  onWatchToggle,
+  watches,
+  sizes,
+}) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
 
@@ -39,6 +48,9 @@ export default function QuickView({ product, wished, onClose, onAdd, onToggleWis
             wished={wished}
             onAdd={onAdd}
             onToggleWishlist={onToggleWishlist}
+            onWatchToggle={onWatchToggle}
+            watches={watches}
+            sizes={sizes}
             onViewDetails={onClose}
           />
         </div>

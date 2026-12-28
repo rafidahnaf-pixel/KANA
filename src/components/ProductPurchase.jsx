@@ -1,23 +1,158 @@
 import { useEffect, useState } from 'react'
 import {
+  AlertCircle,
   ArrowUpRight,
+  Bell,
+  BellRing,
   Check,
+  CheckCircle2,
   Heart,
+  Info,
+  Laptop,
   LayoutDashboard,
   LockKeyhole,
   LogIn,
   Minus,
   Plus,
   RotateCcw,
+  Ruler,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
+  Tablet,
+  Tag,
   Truck,
 } from 'lucide-react'
 import { discountPercent, formatIDR, classNames } from '../lib/utils'
 import { getCategoryLabel, MAX_QTY_PER_ITEM } from '../data/products'
 import { LOW_STOCK_THRESHOLD } from '../data/catalog'
+import { BAG_DEVICES, evaluateBagFit, formatDeviceSize } from '../lib/bagFit'
+import { buildFitGuidance } from '../lib/fit'
 import { useAuth } from '../context/AuthContext'
 import Stars from './Stars'
+
+const DEVICE_ICONS = { 'phone-61': Smartphone, 'phone-67': Smartphone, 'tablet-11': Tablet, 'laptop-13': Laptop }
+
+function FitCard({ product, sizes }) {
+  const { parsed, list } = buildFitGuidance(product, sizes)
+  const [deviceId, setDeviceId] = useState('phone-61')
+  const isBag = parsed.category === 'bags'
+  const genericRows = (Array.isArray(product.specs) ? product.specs : []).filter(
+    (spec) => Array.isArray(spec) && /^(dimensi|panjang|ukuran)$/i.test(String(spec[0] || '').trim()),
+  )
+
+  if (!isBag && list.length === 0 && genericRows.length === 0) return null
+
+  const device = BAG_DEVICES.find((item) => item.id === deviceId) || BAG_DEVICES[0]
+  const verdict = evaluateBagFit(parsed.bag, device)
+  const missingProfile = list.some((entry) => entry.verdict === 'info')
+
+  return (
+    <section
+      className={`fit-card${isBag ? ' fit-card--bag' : ''}`}
+      aria-label={isBag ? 'Cek muat barang di dalam tas' : 'Panduan ukuran'}
+    >
+      <div className="fit-card__head">
+        <span className="fit-card__icon" aria-hidden="true">
+          <Ruler size={17} strokeWidth={1.8} />
+        </span>
+        <div>
+          <h3 className="fit-card__title">{isBag ? 'Cek Muat' : 'Panduan Ukuran'}</h3>
+          <p className="fit-card__sub">
+            {isBag
+              ? 'Perkiraan barang yang muat di dalam tas ini.'
+              : 'Dicocokkan dengan profil ukuran di akun Anda.'}
+          </p>
+        </div>
+      </div>
+
+      {isBag ? (
+        parsed.bag ? (
+          <>
+            <div className="fit-devices" role="group" aria-label="Pilih perangkat untuk dicek">
+              {BAG_DEVICES.map((item) => {
+                const DeviceIcon = DEVICE_ICONS[item.id] || Smartphone
+                const active = item.id === device.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`fit-device${active ? ' is-active' : ''}`}
+                    onClick={() => setDeviceId(item.id)}
+                    aria-pressed={active}
+                  >
+                    <DeviceIcon size={15} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <div
+              className={`fit-verdict${verdict.fits ? ' is-fit' : ' is-tight'}`}
+              role="status"
+              aria-live="polite"
+            >
+              {verdict.fits ? (
+                <CheckCircle2 size={17} strokeWidth={1.9} aria-hidden="true" />
+              ) : (
+                <AlertCircle size={17} strokeWidth={1.9} aria-hidden="true" />
+              )}
+              <p>
+                <strong>
+                  {verdict.fits ? `Muat untuk ${device.label}` : `Belum muat untuk ${device.label}`}
+                </strong>
+                <span>
+                  {device.hint} · {formatDeviceSize(device)} · ruang tas {parsed.bag.width} ×{' '}
+                  {parsed.bag.height} × {parsed.bag.depth} cm.
+                  {!verdict.thicknessOk ? ' Ketebalan tas dapat mengurangi kelapangan.' : ''}
+                </span>
+              </p>
+            </div>
+            <p className="fit-card__note">
+              Perkiraan berdasarkan dimensi produk — bahan dan potongan tas dapat memengaruhi ruang nyata.
+            </p>
+          </>
+        ) : (
+          <p className="fit-card__note">
+            Dimensi tas belum dicantumkan di spesifikasi, jadi perhitungan Cek Muat belum tersedia.
+          </p>
+        )
+      ) : (
+        <>
+          <ul className="fit-list">
+            {list.length > 0
+              ? list.map((entry, index) => {
+                  const Icon =
+                    entry.verdict === 'ok' ? CheckCircle2 : entry.verdict === 'warn' ? AlertCircle : Info
+                  return (
+                    <li key={index} className={`fit-list__item fit-list__item--${entry.verdict}`}>
+                      <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+                      <span>
+                        <strong>{entry.label}:</strong> {entry.text}
+                      </span>
+                    </li>
+                  )
+                })
+              : genericRows.map(([label, value], index) => (
+                  <li key={index} className="fit-list__item fit-list__item--info">
+                    <Info size={16} strokeWidth={1.9} aria-hidden="true" />
+                    <span>
+                      <strong>{label}:</strong> {value}
+                    </span>
+                  </li>
+                ))}
+          </ul>
+          {missingProfile ? (
+            <p className="fit-card__note">
+              <a href="#/akun?bagian=ukuran">Lengkapi profil ukuran di Akun Saya</a> agar panduan ini
+              menyesuaikan ukuran Anda.
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  )
+}
 
 const ACCORDION_ITEMS = [
   { id: 'specs', label: 'Detail & bahan' },
@@ -30,6 +165,9 @@ export default function ProductPurchase({
   onAdd,
   wished,
   onToggleWishlist,
+  onWatchToggle,
+  watches = [],
+  sizes = null,
   variant = 'page',
   onViewDetails,
 }) {
@@ -47,6 +185,11 @@ export default function ProductPurchase({
   const soldOut = maxQty <= 0
   const hasRating = product.rating > 0 || product.reviews > 0
   const wishlisted = canShop && Boolean(wished)
+  const ownWatches = canShop && Array.isArray(watches) ? watches : []
+  const stockWatch = ownWatches.find((watch) => watch.productId === product.id && watch.kind === 'stock')
+  const priceWatch = ownWatches.find((watch) => watch.productId === product.id && watch.kind === 'price')
+  const watchingStock = Boolean(stockWatch)
+  const watchingPrice = Boolean(priceWatch)
 
   useEffect(() => {
     setColor(product.colors[0].name)
@@ -242,6 +385,57 @@ export default function ProductPurchase({
           )}
         </div>
       ) : null}
+
+      <div className="purchase__watch">
+        {soldOut ? (
+          <button
+            type="button"
+            className={`purchase__watch-btn${watchingStock ? ' is-active' : ''}`}
+            onClick={() => onWatchToggle?.(product, 'stock')}
+            aria-pressed={canShop ? watchingStock : undefined}
+            aria-label={
+              watchingStock
+                ? 'Batalkan daftar tunggu restock'
+                : 'Beri tahu saya saat produk ini tersedia kembali'
+            }
+          >
+            {watchingStock ? (
+              <BellRing size={16} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Bell size={16} strokeWidth={1.8} aria-hidden="true" />
+            )}
+            <span>
+              {watchingStock ? 'Menunggu restock · Batalkan' : 'Beri Tahu Saya Saat Tersedia'}
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`purchase__watch-btn${watchingPrice ? ' is-active' : ''}`}
+            onClick={() => onWatchToggle?.(product, 'price', product.price)}
+            aria-pressed={canShop ? watchingPrice : undefined}
+            aria-label={
+              watchingPrice
+                ? `Batalkan pantauan harga, target ${formatIDR(priceWatch.targetPrice ?? product.price)}`
+                : `Pantau harga ${product.name}, kabari bila turun di bawah ${formatIDR(product.price)}`
+            }
+          >
+            <Tag size={16} strokeWidth={1.8} aria-hidden="true" />
+            <span>
+              {watchingPrice
+                ? `Memantau harga ≤ ${formatIDR(priceWatch.targetPrice ?? product.price)} · Batalkan`
+                : 'Pantau Harga'}
+            </span>
+          </button>
+        )}
+        {canShop && (watchingStock || watchingPrice) ? (
+          <span className="purchase__watch-hint">
+            Kabar dikirim ke lonceng notifikasi di header — tanpa email.
+          </span>
+        ) : null}
+      </div>
+
+      {variant === 'page' ? <FitCard product={product} sizes={sizes} /> : null}
 
       <ul className="purchase__perks">
         <li>

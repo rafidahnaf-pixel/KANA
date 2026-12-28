@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowUpRight,
+  BellRing,
   Boxes,
   CheckCircle2,
   ChevronDown,
@@ -23,6 +24,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Store,
+  Tag,
   Trash2,
   Truck,
   UserRound,
@@ -146,13 +148,37 @@ function orderMatches(order, tokens, statusFilter) {
   return tokens.every((token) => haystack.includes(token))
 }
 
-function StockCell({ stock }) {
+function StockCell({ stock, watchers }) {
   const state = stock <= 0 ? 'out' : stock <= LOW_STOCK_THRESHOLD ? 'low' : 'ok'
   const label = state === 'out' ? 'Habis' : state === 'low' ? 'Menipis' : 'Tersedia'
+  const stockWatchers = Number(watchers?.stock) || 0
+  const priceWatchers = Number(watchers?.price) || 0
   return (
     <>
       <span className="admin-stock__value">{stock}</span>
       <span className={`stock-pill stock-pill--${state}`}>{label}</span>
+      {stockWatchers + priceWatchers > 0 ? (
+        <span className="admin-watchers">
+          {stockWatchers > 0 ? (
+            <span
+              className="admin-watchers__badge admin-watchers__badge--stock"
+              title={`${stockWatchers} pengguna menunggu restock produk ini`}
+            >
+              <BellRing size={12} strokeWidth={1.9} aria-hidden="true" />
+              {stockWatchers} tunggu restock
+            </span>
+          ) : null}
+          {priceWatchers > 0 ? (
+            <span
+              className="admin-watchers__badge admin-watchers__badge--price"
+              title={`${priceWatchers} pengguna memantau penurunan harga produk ini`}
+            >
+              <Tag size={12} strokeWidth={1.9} aria-hidden="true" />
+              {priceWatchers} pantau harga
+            </span>
+          ) : null}
+        </span>
+      ) : null}
     </>
   )
 }
@@ -1165,7 +1191,7 @@ export default function AdminPage({ user, route, onNotify = () => {} }) {
                         </div>
 
                         <div className="admin-cell admin-cell--stock" data-label="Stok">
-                          <StockCell stock={product.stock} />
+                          <StockCell stock={product.stock} watchers={product.watchers} />
                         </div>
 
                         <div className="admin-cell admin-cell--status" data-label="Status">

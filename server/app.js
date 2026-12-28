@@ -24,6 +24,42 @@ import {
   hashPassword,
 } from './security.js'
 import {
+  DEFAULT_STATUS_NOTES,
+  NEXT_STATUSES,
+  ORDER_STATUSES,
+  PASSPORT_PATTERN,
+  SIZE_RULES,
+  STATUS_LABELS,
+  attachWatcherCounts,
+  clearAddress,
+  countUnreadNotifications,
+  findPublicPassport,
+  generateOrderShareToken,
+  getPublicGift,
+  getPublicTracking,
+  issuePassportsForOrder,
+  listNotificationsForUser,
+  listPassportsForUser,
+  listWatchesForUser,
+  markAllNotificationsRead,
+  markNotificationRead,
+  normalizePassportCode,
+  normalizeSizes,
+  notifyOrderStatusByAdmin,
+  notifyPassportsIssued,
+  notifyPassportsVoided,
+  processProductChange,
+  readAddress,
+  readGiftWishlist,
+  readSizes,
+  removeWatch,
+  saveGiftWishlist,
+  upsertWatch,
+  voidPassportsForOrder,
+  writeAddress,
+  writeSizes,
+} from './features.js'
+import {
   deleteProductRow,
   findUserByEmail,
   getOrderRow,
@@ -43,28 +79,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const USER_ID_PATTERN = /^[a-z0-9-]+$/
 
-const ORDER_STATUSES = ['processing', 'packed', 'shipped', 'completed', 'cancelled']
-const STATUS_LABELS = {
-  processing: 'Diproses',
-  packed: 'Dikemas',
-  shipped: 'Dikirim',
-  completed: 'Selesai',
-  cancelled: 'Dibatalkan',
-}
-const NEXT_STATUSES = {
-  processing: ['packed', 'cancelled'],
-  packed: ['shipped', 'cancelled'],
-  shipped: ['completed'],
-  completed: [],
-  cancelled: [],
-}
-const DEFAULT_STATUS_NOTES = {
-  processing: 'Pesanan diterima dan menunggu diproses.',
-  packed: 'Pesanan sedang dikemas oleh tim KANA.',
-  shipped: 'Pesanan telah diserahkan ke kurir.',
-  completed: 'Pesanan telah diterima pelanggan.',
-  cancelled: 'Pesanan dibatalkan; stok produk dikembalikan.',
-}
 const SHIPPING_DAYS = { reguler: 4, ekspres: 2, prioritas: 1 }
 const SESSION_SECURE =
   process.env.KANA_COOKIE_SECURE === '1' || process.env.KANA_COOKIE_SECURE === 'true'
@@ -147,7 +161,7 @@ function publicCatalogProducts(db) {
 }
 
 function adminCatalogProducts(db) {
-  return listProducts(db, { includeDrafts: true })
+  return attachWatcherCounts(db, listProducts(db, { includeDrafts: true }))
 }
 
 function validateRegistration(db, input) {
@@ -189,7 +203,7 @@ function validateRegistration(db, input) {
   return { errors, value: { name, email, phone, password } }
 }
 
-function validateCustomer(input) {
+function validateCustomer(input, { requireEmail = true } = {}) {
   const source = input && typeof input === 'object' ? input : {}
   const errors = {}
   const fullName = cleanText(source.fullName, 120).replace(/\s+/g, ' ')
@@ -202,7 +216,7 @@ function validateCustomer(input) {
   const notes = cleanText(source.notes, 300)
 
   if (fullName.length < 3) errors.fullName = 'Nama lengkap minimal 3 karakter.'
-  if (!EMAIL_PATTERN.test(email)) {
+  if (requireEmail && !EMAIL_PATTERN.test(email)) {
     errors.email = 'Masukkan alamat email yang valid, contoh: nama@email.com.'
   }
   const digits = phoneDigits(phone)
@@ -220,6 +234,19 @@ function validateCustomer(input) {
     fail(422, 'Periksa kembali data pengiriman Anda.', { errors })
   }
   return { fullName, email, phone, address, city, province, postalCode, notes }
+}
+
+/** Validasi alamat pengiriman tersimpan (tanpa email & catatan kurir). */
+function validateSavedAddress(input) {
+  const value = validateCustomer({ ...(input && typeof input === 'object' ? input : {}), email: 'saved@kana.id' }, { requireEmail: false })
+  return {
+    fullName: value.fullName,
+    phone: value.phone,
+    address: value.address,
+    city: value.city,
+    province: value.province,
+    postalCode: value.postalCode,
+  }
 }
 
 function parseOrderLines(rawItems) {
@@ -268,8 +295,11 @@ function restockOrder(db, orderRow) {
   aggregateItems(items).forEach((qty, productId) => {
     const product = getProduct(db, productId)
     if (!product) return
+    const previous = { ...product }
     product.stock = Math.min(MAX_PRODUCT_STOCK, Math.max(0, product.stock) + qty)
     updateProductRow(db, product)
+    // Pembeli yang menunggu restock langsung mendapat notifikasi di dalam transaksi yang sama.
+    processProductChange(db, previous, product)
   })
 }
 
@@ -497,8 +527,11 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
     const all = adminCatalogProducts(db)
     const result = normalizeProductInput(bodyObject(req), all, null)
     if (!result.ok) fail(422, 'Periksa kembali isian produk.', { errors: result.errors })
-    insertProduct(db, result.product)
-    res.status(201).json({ product: result.product })
+    runInTransaction(db, () => {
+      insertProduct(db, result.product)
+      processProductChange(db, null, result.product)
+    })
+    res.status(201).json({ product: result.product, watchers: { stock: 0, price: 0 } })
   })
 
   app.put('/api/admin/products/:id', requireRole('admin'), (req, res) => {
@@ -508,17 +541,24 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
     const all = adminCatalogProducts(db)
     const result = normalizeProductInput(bodyObject(req), all, id)
     if (!result.ok) fail(422, 'Periksa kembali isian produk.', { errors: result.errors })
-    if (!updateProductRow(db, result.product)) {
-      fail(404, 'Produk yang ingin diubah tidak ditemukan. Mungkin sudah dihapus.')
-    }
-    res.json({ product: result.product })
+    const updated = runInTransaction(db, () => {
+      if (!updateProductRow(db, result.product)) {
+        fail(404, 'Produk yang ingin diubah tidak ditemukan. Mungkin sudah dihapus.')
+      }
+      // Restock (0 → tersedia) atau penurunan harga memicu notifikasi ke pemantau.
+      processProductChange(db, existing, result.product)
+      return result.product
+    })
+    // Hitung ulang setelah perubahan agar penghitung pemantau mencerminkan notifikasi yang baru dikirim.
+    const watchers = attachWatcherCounts(db, [updated])[0]?.watchers || { stock: 0, price: 0 }
+    res.json({ product: updated, watchers })
   })
 
   app.delete('/api/admin/products/:id', requireRole('admin'), (req, res) => {
     const existing = getProduct(db, req.params.id)
     if (!existing) fail(404, 'Produk sudah tidak tersedia di katalog.')
     deleteProductRow(db, req.params.id)
-    res.json({ product: existing })
+    res.json({ product: existing, watchers: { stock: 0, price: 0 } })
   })
 
   app.post('/api/admin/products/restore', requireRole('admin'), (req, res) => {
@@ -529,12 +569,20 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
     if (all.some((item) => item.id === product.id || item.slug === product.slug)) {
       fail(409, `${product.name} sudah ada kembali di katalog.`)
     }
-    insertProduct(db, product)
-    res.status(201).json({ product })
+    runInTransaction(db, () => {
+      insertProduct(db, product)
+      processProductChange(db, null, product)
+    })
+    res.status(201).json({ product, watchers: { stock: 0, price: 0 } })
   })
 
   app.post('/api/admin/catalog/reset', requireRole('admin'), (_req, res) => {
+    const before = new Map(adminCatalogProducts(db).map((item) => [item.id, { ...item }]))
     replaceCatalog(db, cloneSeedCatalog())
+    // Bandingkan katalog sebelum & sesudah reset agar pemantau stok/harga tetap mendapat kabar.
+    listProducts(db, { includeDrafts: true }).forEach((product) => {
+      processProductChange(db, before.get(product.id) || null, product)
+    })
     res.json({ products: adminCatalogProducts(db) })
   })
 
@@ -650,15 +698,54 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         }
       })
 
+      // Setiap unit yang dibeli mendapat paspor produk acak (garansi & keaslian digital).
+      const passportCount = issuePassportsForOrder(db, id, req.user.id, items, createdAt)
+      if (passportCount > 0) {
+        notifyPassportsIssued(db, {
+          userId: req.user.id,
+          orderId: id,
+          count: passportCount,
+          createdAt,
+        })
+      }
+
       return getOrderRow(db, id)
     })
 
-    res.status(201).json({ order: serializeOrder(db, order) })
+    res.status(201).json({ order: serializeOrder(db, order, { includeShare: true }) })
   })
 
   app.get('/api/orders', requireRole('user'), (req, res) => {
-    const orders = listOrdersForUser(db, req.user.id).map((row) => serializeOrder(db, row))
+    const orders = listOrdersForUser(db, req.user.id).map((row) =>
+      serializeOrder(db, row, { includeShare: true }),
+    )
     res.json({ orders })
+  })
+
+  // Tautan lacak publik: aktif/nonaktif dan buat ulang token (tidak dapat ditebak).
+  app.put('/api/orders/:id/share', requireRole('user'), (req, res) => {
+    const orderId = String(req.params.id || '')
+    const body = bodyObject(req)
+    const enabled = Boolean(body.enabled)
+    const regenerate = Boolean(body.regenerate)
+    const existing = getOrderRow(db, orderId)
+    if (!existing || existing.user_id !== req.user.id) {
+      fail(404, 'Pesanan tidak ditemukan di akun Anda.')
+    }
+    let token = null
+    if (enabled) {
+      token =
+        existing.share_enabled && existing.share_token && !regenerate
+          ? existing.share_token
+          : generateOrderShareToken(db)
+    }
+    db.prepare('UPDATE orders SET share_enabled = ?, share_token = ? WHERE id = ?').run(
+      enabled ? 1 : 0,
+      token,
+      orderId,
+    )
+    const updated = getOrderRow(db, orderId)
+    res.json({ order: serializeOrder(db, updated, { includeShare: true }) })
   })
 
   app.post('/api/orders/:id/cancel', requireRole('user'), (req, res) => {
@@ -691,10 +778,17 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         actorRole: 'user',
         createdAt: updatedAt,
       })
+      const voided = voidPassportsForOrder(db, orderId, 'Pesanan dibatalkan oleh pembeli.')
+      notifyPassportsVoided(db, {
+        userId: req.user.id,
+        orderId,
+        count: voided,
+        createdAt: updatedAt,
+      })
       return getOrderRow(db, orderId)
     })
 
-    res.json({ order: serializeOrder(db, updated) })
+    res.json({ order: serializeOrder(db, updated, { includeShare: true }) })
   })
 
   /* ── Pesanan admin ───────────────────────────────────────── */
@@ -758,10 +852,154 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         actorRole: 'admin',
         createdAt: updatedAt,
       })
+      const voided =
+        target === 'cancelled'
+          ? voidPassportsForOrder(db, orderId, note || 'Pesanan dibatalkan oleh Admin.')
+          : 0
+      // Pembeli menerima notifikasi in-app untuk setiap perubahan status oleh Admin.
+      notifyOrderStatusByAdmin(db, {
+        userId: row.user_id,
+        orderId,
+        status: target,
+        note,
+        voidedPassports: voided,
+        createdAt: updatedAt,
+      })
       return getAdminOrder(db, orderId)
     })
 
     res.json({ order: updated })
+  })
+
+  /* ── Notifikasi in-app ───────────────────────────────────── */
+  app.get('/api/notifications', requireAuth, (req, res) => {
+    res.json(listNotificationsForUser(db, req.user.id))
+  })
+
+  app.post('/api/notifications/read-all', requireAuth, (req, res) => {
+    markAllNotificationsRead(db, req.user.id)
+    res.json({ ok: true, unread: 0 })
+  })
+
+  app.post('/api/notifications/:id/read', requireAuth, (req, res) => {
+    const id = Number.parseInt(req.params.id, 10)
+    if (!Number.isInteger(id) || id < 1) fail(404, 'Notifikasi tidak ditemukan.')
+    const notification = markNotificationRead(db, req.user.id, id)
+    if (!notification) fail(404, 'Notifikasi tidak ditemukan.')
+    res.json({ notification, unread: countUnreadNotifications(db, req.user.id) })
+  })
+
+  /* ── Daftar tunggu restock & pantau harga ────────────────── */
+  app.get('/api/watches', requireRole('user'), (req, res) => {
+    res.json({ watches: listWatchesForUser(db, req.user.id) })
+  })
+
+  app.put('/api/watches', requireRole('user'), (req, res) => {
+    const body = bodyObject(req)
+    const productId = cleanText(body.productId, 100)
+    const kind = cleanText(body.kind, 20)
+    if (kind !== 'stock' && kind !== 'price') fail(422, 'Jenis pantauan tidak dikenal.')
+    const product = getProduct(db, productId)
+    if (!product || product.status !== 'active') {
+      fail(404, 'Produk tidak ditemukan atau sudah tidak tayang di katalog.')
+    }
+    if (kind === 'stock' && product.stock > 0) {
+      fail(409, 'Stok produk ini masih tersedia. Daftar tunggu hanya untuk produk yang sedang habis.')
+    }
+    let targetPrice = null
+    if (kind === 'price') {
+      const raw = Number(body.targetPrice)
+      targetPrice = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : product.price
+      // Pantauan harga selalu dimulai dari harga saat ini atau lebih rendah.
+      targetPrice = Math.max(1, Math.min(targetPrice, product.price))
+    }
+    const watch = upsertWatch(db, {
+      userId: req.user.id,
+      productId: product.id,
+      kind,
+      targetPrice,
+    })
+    res.json({ watch, watches: listWatchesForUser(db, req.user.id) })
+  })
+
+  app.delete('/api/watches', requireRole('user'), (req, res) => {
+    const body = bodyObject(req)
+    const productId = cleanText(body.productId ?? req.query.productId, 100)
+    const kind = cleanText(body.kind ?? req.query.kind, 20)
+    if (!productId || (kind !== 'stock' && kind !== 'price')) {
+      fail(422, 'Data pantauan tidak lengkap.')
+    }
+    removeWatch(db, req.user.id, productId, kind)
+    res.json({ watches: listWatchesForUser(db, req.user.id) })
+  })
+
+  /* ── Paspor produk (garansi & keaslian digital) ──────────── */
+  app.get('/api/passports', requireRole('user'), (req, res) => {
+    res.json({ passports: listPassportsForUser(db, req.user.id) })
+  })
+
+  // Verifikasi publik hanya dengan kode acak — tanpa data akun atau alamat pembeli.
+  app.get('/api/passports/:code', (req, res) => {
+    const passport = findPublicPassport(db, normalizePassportCode(req.params.code))
+    if (!passport) {
+      fail(404, 'Paspor produk tidak ditemukan. Periksa kembali kode pada kartu keaslian Anda.')
+    }
+    res.json({ passport })
+  })
+
+  /* ── Profil ukuran & alamat pengiriman tersimpan ─────────── */
+  app.get('/api/profile', requireAuth, (req, res) => {
+    res.json({ sizes: readSizes(db, req.user.id), address: readAddress(db, req.user.id) })
+  })
+
+  app.put('/api/profile/sizes', requireRole('user'), (req, res) => {
+    const { errors, sizes } = normalizeSizes(bodyObject(req))
+    if (Object.keys(errors).length > 0) {
+      fail(422, 'Periksa kembali ukuran yang Anda masukkan.', { errors })
+    }
+    res.json({ sizes: writeSizes(db, req.user.id, sizes) })
+  })
+
+  app.put('/api/profile/address', requireRole('user'), (req, res) => {
+    const address = validateSavedAddress(bodyObject(req))
+    res.json({ address: writeAddress(db, req.user.id, address) })
+  })
+
+  app.delete('/api/profile/address', requireRole('user'), (req, res) => {
+    res.json({ address: clearAddress(db, req.user.id) })
+  })
+
+  /* ── Wishlist hadiah yang bisa dibagikan ─────────────────── */
+  app.get('/api/gift-wishlist', requireRole('user'), (req, res) => {
+    res.json({ gift: readGiftWishlist(db, req.user.id) })
+  })
+
+  app.put('/api/gift-wishlist', requireRole('user'), (req, res) => {
+    const body = bodyObject(req)
+    const gift = saveGiftWishlist(db, {
+      userId: req.user.id,
+      userName: req.user.name,
+      enabled: Boolean(body.enabled),
+      items: Array.isArray(body.items) ? body.items : [],
+      note: cleanText(body.note, 160),
+      displayName: cleanText(body.displayName, 40),
+      regenerate: Boolean(body.regenerate),
+    })
+    res.json({ gift })
+  })
+
+  // Halaman hadiah publik: hanya produk aktif & nama panggilan — tanpa email pembeli.
+  app.get('/api/gift-wishlists/:token', (req, res) => {
+    const gift = getPublicGift(db, String(req.params.token || ''))
+    if (!gift) fail(404, 'Wishlist hadiah tidak ditemukan atau tautannya sudah dinonaktifkan.')
+    res.json({ gift })
+  })
+
+  /* ── Lacak pesanan publik (tautan acak, tanpa data sensitif) ─ */
+  app.get('/api/track/:token', (req, res) => {
+    const tracking = getPublicTracking(db, String(req.params.token || ''))
+    if (!tracking) fail(404, 'Tautan lacak tidak ditemukan atau sudah dinonaktifkan.')
+    res.json({ tracking })
   })
 
   /* ── API 404 ─────────────────────────────────────────────── */

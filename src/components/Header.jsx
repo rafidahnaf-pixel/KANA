@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
+  Bell,
   ChevronDown,
   Heart,
   LayoutDashboard,
@@ -56,9 +57,11 @@ export default function Header({
   route,
   cartCount,
   wishlistCount,
+  unreadCount = 0,
   onOpen,
   onLogoClick,
   menuOpen,
+  notificationsOpen = false,
   onLogout,
 }) {
   const { user } = useAuth()
@@ -158,12 +161,34 @@ export default function Header({
           <div className="header-actions">
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn header-actions__search"
               onClick={() => onOpen('search')}
               aria-label="Cari produk"
             >
               <Search size={21} strokeWidth={1.6} aria-hidden="true" />
             </button>
+
+            {user ? (
+              <button
+                type="button"
+                className={`icon-btn header-actions__bell${unreadCount > 0 ? ' has-unread' : ''}`}
+                onClick={() => onOpen('notifications')}
+                aria-label={
+                  unreadCount > 0
+                    ? `Buka notifikasi, ${unreadCount} belum dibaca`
+                    : 'Buka notifikasi'
+                }
+                aria-haspopup="dialog"
+                aria-expanded={notificationsOpen}
+              >
+                <Bell size={21} strokeWidth={1.6} aria-hidden="true" />
+                {unreadCount > 0 ? (
+                  <span className="count-badge count-badge--alert" aria-hidden="true">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
 
             {isUser ? (
               <>
@@ -289,6 +314,22 @@ export default function Header({
                           Lihat Toko
                         </a>
                       )}
+                      <button
+                        type="button"
+                        className="account-pop__link"
+                        onClick={() => {
+                          closeAccount()
+                          onOpen('notifications')
+                        }}
+                      >
+                        <Bell size={16} strokeWidth={1.7} aria-hidden="true" />
+                        Notifikasi
+                        <span
+                          className={`account-pop__count${unreadCount > 0 ? ' account-pop__count--alert' : ''}`}
+                        >
+                          {unreadCount > 0 ? unreadCount : 0}
+                        </span>
+                      </button>
                     </div>
 
                     <button

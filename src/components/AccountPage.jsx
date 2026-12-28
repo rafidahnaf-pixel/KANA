@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  BadgeCheck,
   CalendarDays,
   CheckCircle2,
   Clock3,
+  Gift,
   Info,
   LayoutDashboard,
   LoaderCircle,
@@ -14,12 +16,20 @@ import {
   Package,
   Phone,
   RefreshCw,
+  Ruler,
   ShieldCheck,
   Sparkles,
   Truck,
   XCircle,
 } from 'lucide-react'
 import ConfirmDialog from './ConfirmDialog'
+import {
+  GiftWishlistSection,
+  OrderShare,
+  PassportsSection,
+  ProfileSection,
+} from './AccountFeatures'
+import { navigate } from '../hooks'
 import {
   canUserCancelOrder,
   formatOrderDateTime,
@@ -44,7 +54,23 @@ function getInitials(name) {
     .join('')
 }
 
-function OrderCard({ order, onCancelRequest }) {
+const SECTION_LINKS = [
+  { key: 'pesanan', label: 'Pesanan', icon: Package, href: '#/akun?bagian=pesanan' },
+  { key: 'paspor', label: 'Paspor Produk', icon: BadgeCheck, href: '#/akun?bagian=paspor' },
+  { key: 'ukuran', label: 'Profil Ukuran', icon: Ruler, href: '#/akun?bagian=ukuran' },
+  { key: 'hadiah', label: 'Wishlist Hadiah', icon: Gift, href: '#/akun?bagian=hadiah' },
+]
+
+function scrollToSection(key, behavior = 'smooth') {
+  const target = document.getElementById(`bagian-${key}`)
+  if (target) target.scrollIntoView({ behavior, block: 'start' })
+}
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
+
+function OrderCard({ order, onCancelRequest, onShareOrder, onNotify }) {
   const created = new Date(order.createdAt)
   const dateLabel = Number.isNaN(created.getTime()) ? 'Tanggal tidak tersedia' : formatDateID(created)
   const items = Array.isArray(order.items) ? order.items : []
@@ -128,6 +154,8 @@ function OrderCard({ order, onCancelRequest }) {
         </ol>
       ) : null}
 
+      <OrderShare order={order} onShareOrder={onShareOrder} onNotify={onNotify} />
+
       <footer className="order-card__foot">
         <div className="order-card__foot-info">
           <span className="order-card__breakdown">
@@ -179,21 +207,52 @@ function OrdersSkeleton() {
 
 export default function AccountPage({
   user,
+  route,
   orders = [],
   ordersLoading = false,
   ordersError = '',
   onRetryOrders = () => {},
   onCancelOrder = async () => ({ ok: false, error: 'Pesanan tidak dapat dibatalkan.' }),
   onLogout,
+  wishlist = [],
+  wishlistProducts = [],
+  sizes = null,
+  sizesLoading = false,
+  savedAddress = null,
+  onSaveSizes = async () => ({ ok: false, error: 'Profil ukuran belum dapat disimpan.' }),
+  onClearAddress = async () => ({ ok: false, error: 'Alamat tersimpan belum dapat dihapus.' }),
+  onShareOrder = async () => ({ ok: false, error: 'Tautan lacak belum dapat diperbarui.' }),
+  onNotify = () => {},
 }) {
   const isAdmin = user.role === 'admin'
   const firstName = user.name.split(/\s+/)[0]
   const initials = getInitials(user.name)
   const created = new Date(user.createdAt)
   const since = Number.isNaN(created.getTime()) ? '—' : formatDateID(created)
+  const requestedSection = route?.params?.get('bagian') || ''
+  const activeSection = SECTION_LINKS.some((link) => link.key === requestedSection)
+    ? requestedSection
+    : 'pesanan'
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState('')
+
+  // Tautan seperti "Koleksi Saya" (/akun?bagian=paspor) langsung menggulir ke bagian terkait.
+  useEffect(() => {
+    if (!requestedSection || isAdmin) return undefined
+    const timer = window.setTimeout(
+      () => scrollToSection(requestedSection, prefersReducedMotion() ? 'auto' : 'smooth'),
+      140,
+    )
+    return () => window.clearTimeout(timer)
+  }, [requestedSection, isAdmin])
+
+  const handleSectionClick = (event, key) => {
+    event.preventDefault()
+    navigate(key === 'pesanan' ? '/akun' : `/akun?bagian=${key}`)
+    // Tetap gulir meski hash sudah sama (navigasi tidak memicu perubahan rute).
+    window.setTimeout(() => scrollToSection(key, prefersReducedMotion() ? 'auto' : 'smooth'), 140)
+  }
 
   const handleConfirmCancel = async () => {
     if (!cancelTarget || cancelling) return
@@ -230,7 +289,7 @@ export default function AccountPage({
               <p className="account__lead">
                 {isAdmin
                   ? 'Kelola katalog dan proses pesanan pelanggan melalui dasbor admin, atau periksa informasi akun Anda di bawah.'
-                  : 'Periksa informasi akun, pantau status pesanan, dan batalkan pesanan yang masih Diproses di satu tempat.'}
+                  : 'Pantau pesanan, simpan paspor produk, atur profil ukuran, dan bagikan wishlist hadiah Anda di satu tempat.'}
               </p>
             </div>
             {isAdmin ? (
@@ -359,8 +418,28 @@ export default function AccountPage({
               </p>
             </section>
           ) : (
-            <section aria-labelledby="orders-title">
-              <div className="account-main__head">
+            <>
+              <nav className="account-tabs" aria-label="Bagian akun">
+                {SECTION_LINKS.map((item) => {
+                  const Icon = item.icon
+                  const active = activeSection === item.key
+                  return (
+                    <a
+                      key={item.key}
+                      href={item.href}
+                      className={`account-tab${active ? ' is-active' : ''}`}
+                      aria-current={active ? 'true' : undefined}
+                      onClick={(event) => handleSectionClick(event, item.key)}
+                    >
+                      <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
+                      {item.label}
+                    </a>
+                  )
+                })}
+              </nav>
+
+              <section id="bagian-pesanan" className="account-section" aria-labelledby="orders-title">
+                <div className="account-main__head">
                 <div>
                   <span className="eyebrow eyebrow--plain">Riwayat</span>
                   <h2 id="orders-title" className="account-main__title">
@@ -435,6 +514,8 @@ export default function AccountPage({
                             setCancelError('')
                             setCancelTarget(target)
                           }}
+                          onShareOrder={onShareOrder}
+                          onNotify={onNotify}
                         />
                       ))}
                     </ul>
@@ -449,7 +530,25 @@ export default function AccountPage({
                 selama statusnya masih Diproses; stok produk akan dikembalikan. Pembayaran dan
                 pengiriman tetap simulasi — tidak ada transaksi atau produk fisik yang nyata.
               </p>
-            </section>
+              </section>
+
+              <PassportsSection
+          revision={orders.map((order) => `${order.id}:${order.status}`).join('|')}
+        />
+
+              <ProfileSection
+                sizes={sizes}
+                sizesLoading={sizesLoading}
+                savedAddress={savedAddress}
+                onSaveSizes={onSaveSizes}
+                onClearAddress={onClearAddress}
+              />
+
+              <GiftWishlistSection
+                wishlist={wishlistProducts.map((product) => product.id)}
+                wishlistProducts={wishlistProducts}
+              />
+            </>
           )}
         </div>
       </div>
@@ -470,8 +569,9 @@ export default function AccountPage({
           description={
             <>
               Pesanan akan berstatus <strong>Dibatalkan</strong> dan tidak dapat dikembalikan. Stok
-              produk yang sempat dikurangi akan dikembalikan ke katalog. Tindakan ini hanya tersedia
-              selama pesanan masih <strong>Diproses</strong>.
+              produk yang sempat dikurangi akan dikembalikan ke katalog, dan paspor produk dari
+              pesanan ini akan dinonaktifkan. Tindakan ini hanya tersedia selama pesanan masih{' '}
+              <strong>Diproses</strong>.
             </>
           }
           confirmLabel="Ya, Batalkan Pesanan"

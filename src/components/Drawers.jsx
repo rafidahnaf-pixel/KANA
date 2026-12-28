@@ -9,6 +9,7 @@ import {
   Minus,
   PackageX,
   Plus,
+  Search,
   ShoppingBag,
   Trash2,
   UserPlus,
@@ -389,7 +390,7 @@ function MenuAccount({ onClose, onLogout }) {
   )
 }
 
-export function MobileMenu({ onClose, onOpenInfo, onLogout }) {
+export function MobileMenu({ onClose, onOpenInfo, onLogout, onSearch }) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
   const { getCount } = useCatalog()
@@ -438,6 +439,23 @@ export function MobileMenu({ onClose, onOpenInfo, onLogout }) {
         </header>
 
         <div className="menu__scroll">
+          {onSearch ? (
+            <button
+              type="button"
+              className="menu-search"
+              onClick={() => {
+                onClose()
+                onSearch()
+              }}
+            >
+              <Search size={17} strokeWidth={1.8} aria-hidden="true" />
+              <span className="menu-search__text">Cari produk di KANA…</span>
+              <span className="menu-search__hint" aria-hidden="true">
+                Telusuri
+              </span>
+            </button>
+          ) : null}
+
           <nav className="menu__nav" aria-label="Navigasi seluler">
             <ul>
               {menuLinks.map((link) => (

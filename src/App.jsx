@@ -8,6 +8,8 @@ import Journal from './components/Journal'
 import QuickView from './components/QuickView'
 import SearchOverlay from './components/SearchOverlay'
 import { CartDrawer, MobileMenu, WishlistDrawer } from './components/Drawers'
+import NotificationsDrawer from './components/NotificationsDrawer'
+import { GiftWishlistPage, PassportPage, TrackOrderPage } from './components/FeaturePages'
 import CheckoutModal from './components/CheckoutModal'
 import { ArticleModal, InfoModal } from './components/ContentModals'
 import Toast from './components/Toast'
@@ -22,6 +24,7 @@ import { navigate, useRoute } from './hooks'
 import { useAuth } from './context/AuthContext'
 import { useCatalog } from './context/CatalogContext'
 import { api } from './lib/api'
+import { formatIDR } from './lib/utils'
 import { CART_BASE_KEY, WISHLIST_BASE_KEY, readScopedList, writeScopedList } from './lib/userStorage'
 
 function NotFoundPage() {
@@ -50,6 +53,10 @@ function NotFoundPage() {
 const EMPTY_LIST = []
 
 const EMPTY_ORDERS_STATE = { userId: null, list: EMPTY_LIST, loading: false, error: '' }
+
+const EMPTY_NOTIF_STATE = { userId: null, list: EMPTY_LIST, unread: 0, loading: false, error: '' }
+
+const EMPTY_PROFILE_STATE = { userId: null, sizes: null, address: null, loading: false }
 
 function AppBoot({ error = '', onRetry, retrying = false }) {
   return (
@@ -107,6 +114,15 @@ export default function App() {
   const cleanPath = route.path !== '/' ? route.path.replace(/\/+$/, '') || '/' : '/'
   const productSlug = cleanPath.startsWith('/product/')
     ? decodeSegment(cleanPath.slice('/product/'.length))
+    : ''
+  const passportCode = cleanPath.startsWith('/paspor/')
+    ? decodeSegment(cleanPath.slice('/paspor/'.length))
+    : ''
+  const giftToken = cleanPath.startsWith('/hadiah/')
+    ? decodeSegment(cleanPath.slice('/hadiah/'.length))
+    : ''
+  const trackToken = cleanPath.startsWith('/lacak/')
+    ? decodeSegment(cleanPath.slice('/lacak/'.length))
     : ''
   const queryString = route.params.toString()
   const currentLocation = `${cleanPath}${queryString ? `?${queryString}` : ''}`
@@ -209,6 +225,199 @@ export default function App() {
   const orders = ordersReady ? ordersData.list : EMPTY_LIST
   const ordersLoading = ordersReady ? ordersData.loading : false
   const ordersError = ordersReady ? ordersData.error : ''
+
+  /* ── Profil ukuran & alamat tersimpan (khusus role user) ─── */
+  const [profileData, setProfileData] = useState(EMPTY_PROFILE_STATE)
+
+  const fetchProfile = useCallback(async () => {
+    if (!userId || role !== 'user') {
+      setProfileData(EMPTY_PROFILE_STATE)
+      return
+    }
+    setProfileData((previous) => ({
+      userId,
+      sizes: previous.userId === userId ? previous.sizes : null,
+      address: previous.userId === userId ? previous.address : null,
+      loading: true,
+    }))
+    try {
+      const data = await api.get('/api/profile')
+      setProfileData({
+        userId,
+        sizes: data?.sizes || null,
+        address: data?.address || null,
+        loading: false,
+      })
+    } catch {
+      setProfileData((previous) =>
+        previous.userId === userId
+          ? { ...previous, loading: false }
+          : { userId, sizes: null, address: null, loading: false },
+      )
+    }
+  }, [userId, role])
+
+  useEffect(() => {
+    fetchProfile()
+  }, [fetchProfile])
+
+  const profileReady = canShop && profileData.userId === userId
+  const sizes = profileReady ? profileData.sizes : null
+  const savedAddress = profileReady ? profileData.address : null
+  const sizesLoading = Boolean(profileReady && profileData.loading && !profileData.sizes)
+
+  /* ── Notifikasi in-app (polling ringan + segarkan saat panel dibuka) ── */
+  const [notifData, setNotifData] = useState(EMPTY_NOTIF_STATE)
+
+  const fetchNotifications = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!userId) {
+        setNotifData(EMPTY_NOTIF_STATE)
+        return
+      }
+      if (!silent) {
+        setNotifData((previous) =>
+          previous.userId === userId
+            ? { ...previous, loading: true, error: '' }
+            : { userId, list: EMPTY_LIST, unread: 0, loading: true, error: '' },
+        )
+      }
+      try {
+        const data = await api.get('/api/notifications')
+        setNotifData({
+          userId,
+          list: Array.isArray(data?.notifications) ? data.notifications : [],
+          unread: Number(data?.unread) || 0,
+          loading: false,
+          error: '',
+        })
+      } catch (error) {
+        setNotifData((previous) =>
+          previous.userId === userId
+            ? { ...previous, loading: false, error: error.message || 'Notifikasi belum dapat dimuat.' }
+            : previous,
+        )
+      }
+    },
+    [userId],
+  )
+
+  useEffect(() => {
+    if (!userId) {
+      setNotifData(EMPTY_NOTIF_STATE)
+      return undefined
+    }
+    fetchNotifications()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') fetchNotifications({ silent: true })
+    }, 30000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchNotifications({ silent: true })
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [userId, fetchNotifications])
+
+  useEffect(() => {
+    if (panel === 'notifications' && userId) fetchNotifications({ silent: true })
+  }, [panel, userId, fetchNotifications])
+
+  const notifReady = Boolean(userId) && notifData.userId === userId
+  const notifications = notifReady ? notifData.list : EMPTY_LIST
+  const unreadCount = notifReady ? notifData.unread : 0
+  const notificationsLoading = notifReady ? notifData.loading : false
+  const notificationsError = notifReady ? notifData.error : ''
+
+  const handleReadNotification = useCallback(
+    async (item) => {
+      if (!userId || !item || item.read) return
+      setNotifData((previous) => {
+        if (previous.userId !== userId) return previous
+        const wasUnread = previous.list.some((entry) => entry.id === item.id && !entry.read)
+        return {
+          ...previous,
+          unread: wasUnread ? Math.max(0, previous.unread - 1) : previous.unread,
+          list: previous.list.map((entry) =>
+            entry.id === item.id
+              ? { ...entry, read: true, readAt: entry.readAt || new Date().toISOString() }
+              : entry,
+          ),
+        }
+      })
+      try {
+        const data = await api.post(`/api/notifications/${item.id}/read`, {})
+        setNotifData((previous) =>
+          previous.userId === userId
+            ? {
+                ...previous,
+                unread: typeof data?.unread === 'number' ? data.unread : previous.unread,
+                list: previous.list.map((entry) =>
+                  entry.id === item.id && data?.notification ? data.notification : entry,
+                ),
+              }
+            : previous,
+        )
+      } catch {
+        // Gagal menandai satu notifikasi tidak menghalangi navigasi — sinkronkan ulang diam-diam.
+        fetchNotifications({ silent: true })
+      }
+    },
+    [userId, fetchNotifications],
+  )
+
+  const handleReadAllNotifications = useCallback(async () => {
+    if (!userId) return
+    const now = new Date().toISOString()
+    setNotifData((previous) =>
+      previous.userId === userId
+        ? {
+            ...previous,
+            unread: 0,
+            list: previous.list.map((entry) =>
+              entry.read ? entry : { ...entry, read: true, readAt: now },
+            ),
+          }
+        : previous,
+    )
+    try {
+      await api.post('/api/notifications/read-all', {})
+    } catch {
+      fetchNotifications({ silent: true })
+    }
+  }, [userId, fetchNotifications])
+
+  /* ── Daftar tunggu restock & pantau harga (khusus role user) ── */
+  const [watches, setWatches] = useState(EMPTY_LIST)
+  const watchBusyRef = useRef(new Set())
+
+  // Target harga dapat berubah di server (mis. setelah notifikasi harga turun),
+  // jadi daftar pemantauan disegarkan saat berpindah halaman dan saat lonceng dibuka.
+  const fetchWatches = useCallback(async () => {
+    if (!canShop || !userId) return
+    try {
+      const data = await api.get('/api/watches')
+      setWatches(Array.isArray(data?.watches) ? data.watches : [])
+    } catch {
+      // Pertahankan daftar sebelumnya; pengguna tetap bisa mengubah pemantauan dari halaman produk.
+    }
+  }, [canShop, userId])
+
+  useEffect(() => {
+    if (!canShop || !userId) {
+      setWatches(EMPTY_LIST)
+      return
+    }
+    fetchWatches()
+  }, [canShop, userId, fetchWatches])
+
+  useEffect(() => {
+    if (panel === 'notifications') fetchWatches()
+  }, [panel, fetchWatches])
+
+  const refreshCatalog = catalog.refresh
 
   const [bootRetrying, setBootRetrying] = useState(false)
   const toastTimer = useRef(null)
@@ -346,7 +555,7 @@ export default function App() {
     }
   }, [anyOverlay])
 
-  /* ── On route change: close overlays & scroll top ────────── */
+  /* ── On route change: close overlays, scroll top, refresh store data ── */
   useEffect(() => {
     if (firstRoute.current) {
       firstRoute.current = false
@@ -354,7 +563,10 @@ export default function App() {
     }
     closeAllOverlays()
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-  }, [routeKey, closeAllOverlays])
+    // Perubahan stok/harga oleh Admin atau tautan notifikasi langsung tercermin di halaman tujuan.
+    if (!isAdmin) refreshCatalog().catch(() => {})
+    if (canShop) fetchWatches()
+  }, [routeKey, closeAllOverlays, refreshCatalog, isAdmin, canShop, fetchWatches])
 
   /* ── Document title ──────────────────────────────────────── */
   useEffect(() => {
@@ -380,6 +592,12 @@ export default function App() {
       title = user ? 'Akun Saya — KANA' : 'Masuk untuk Melihat Akun — KANA'
     } else if (cleanPath === '/admin') {
       title = isAdmin ? 'Dasbor Admin — KANA' : 'Area Admin — KANA'
+    } else if (cleanPath.startsWith('/paspor/')) {
+      title = 'Paspor Produk — KANA'
+    } else if (cleanPath.startsWith('/hadiah/')) {
+      title = 'Wishlist Hadiah — KANA'
+    } else if (cleanPath.startsWith('/lacak/')) {
+      title = 'Lacak Pesanan — KANA'
     } else if (cleanPath !== '/') {
       title = 'Halaman tidak ditemukan — KANA'
     }
@@ -406,6 +624,119 @@ export default function App() {
       })
     },
     [role, showToast, cleanPath, currentLocation],
+  )
+
+  /* ── Pantauan stok/harga (khusus role user) ──────────────── */
+  const handleWatchToggle = useCallback(
+    async (product, kind, targetPrice) => {
+      if (!canShop) {
+        promptShopAccess(
+          kind === 'stock' ? 'mendaftar daftar tunggu restock' : 'memantau harga produk',
+        )
+        return
+      }
+      if (!product?.id) return
+      const key = `${product.id}:${kind}`
+      if (watchBusyRef.current.has(key)) return
+      watchBusyRef.current.add(key)
+      const existing = watches.find((watch) => watch.productId === product.id && watch.kind === kind)
+      try {
+        if (existing) {
+          const data = await api.delete('/api/watches', { body: { productId: product.id, kind } })
+          setWatches(Array.isArray(data?.watches) ? data.watches : [])
+          showToast(
+            kind === 'stock'
+              ? `Daftar tunggu restock ${product.name} dibatalkan.`
+              : `Pantauan harga ${product.name} dibatalkan.`,
+          )
+        } else {
+          const data = await api.put('/api/watches', {
+            productId: product.id,
+            kind,
+            ...(kind === 'price' ? { targetPrice: targetPrice ?? product.price } : {}),
+          })
+          setWatches(Array.isArray(data?.watches) ? data.watches : [])
+          showToast(
+            kind === 'stock'
+              ? `Kami akan mengabari lewat lonceng notifikasi saat ${product.name} tersedia kembali.`
+              : `Harga ${product.name} dipantau. Kabar dikirim bila turun di bawah ${formatIDR(data?.watch?.targetPrice ?? product.price)}.`,
+          )
+        }
+      } catch (error) {
+        showToast(error.message || 'Pantauan belum dapat diperbarui. Silakan coba lagi.')
+        if (error?.status === 409) catalog.refresh().catch(() => {})
+      } finally {
+        watchBusyRef.current.delete(key)
+      }
+    },
+    [canShop, promptShopAccess, watches, showToast, catalog],
+  )
+
+  /* ── Profil ukuran, alamat tersimpan, tautan lacak ───────── */
+  const handleSaveSizes = useCallback(
+    async (payload) => {
+      if (!canShop) return { ok: false, error: 'Profil ukuran hanya tersedia untuk akun user.' }
+      try {
+        const data = await api.put('/api/profile/sizes', payload)
+        setProfileData((previous) =>
+          previous.userId === userId ? { ...previous, sizes: data?.sizes || null } : previous,
+        )
+        return { ok: true, sizes: data?.sizes || null }
+      } catch (error) {
+        return {
+          ok: false,
+          error: error.message || 'Profil ukuran belum dapat disimpan.',
+          errors:
+            error?.data?.errors && typeof error.data.errors === 'object' ? error.data.errors : null,
+        }
+      }
+    },
+    [canShop, userId],
+  )
+
+  const handleClearAddress = useCallback(async () => {
+    if (!canShop) return { ok: false, error: 'Alamat tersimpan hanya tersedia untuk akun user.' }
+    try {
+      const data = await api.delete('/api/profile/address')
+      setProfileData((previous) =>
+        previous.userId === userId ? { ...previous, address: data?.address || null } : previous,
+      )
+      return { ok: true, address: data?.address || null }
+    } catch (error) {
+      return { ok: false, error: error.message || 'Alamat tersimpan belum dapat dihapus.' }
+    }
+  }, [canShop, userId])
+
+  const handleAddressSaved = useCallback(
+    (address) => {
+      setProfileData((previous) => (previous.userId === userId ? { ...previous, address } : previous))
+    },
+    [userId],
+  )
+
+  const handleShareOrder = useCallback(
+    async (orderId, payload) => {
+      if (!canShop || !orderId) return { ok: false, error: 'Pesanan tidak ditemukan.' }
+      try {
+        const data = await api.put(`/api/orders/${encodeURIComponent(orderId)}/share`, {
+          enabled: Boolean(payload?.enabled),
+          regenerate: Boolean(payload?.regenerate),
+        })
+        const updated = data.order
+        setOrdersData((previous) =>
+          previous.userId === userId
+            ? {
+                ...previous,
+                list: previous.list.map((order) => (order.id === updated.id ? updated : order)),
+              }
+            : previous,
+        )
+        return { ok: true, order: updated }
+      } catch (error) {
+        return { ok: false, error: error.message || 'Tautan lacak tidak dapat diperbarui.' }
+      }
+    },
+    [canShop, userId],
   )
 
   /* ── Cart operations ─────────────────────────────────────── */
@@ -571,6 +902,27 @@ export default function App() {
     [addToCart],
   )
 
+  /* Wishlist hadiah: pembeli yang masuk lewat tautan hadiah langsung mendapat produk di tas. */
+  const handleGiftBuy = useCallback(
+    (product) => {
+      if (!product) return
+      if (!canShop) {
+        promptShopAccess('membelikan hadiah dari wishlist')
+        return
+      }
+      addToCart(product, product.colors[0].name, 1, { openDrawer: true, silent: true })
+    },
+    [canShop, promptShopAccess, addToCart],
+  )
+
+  const handleGiftAutoAdd = useCallback(
+    (product) => {
+      if (!product || !canShop) return
+      addToCart(product, product.colors[0].name, 1, { openDrawer: true, silent: true })
+    },
+    [canShop, addToCart],
+  )
+
   const handleOpenCheckout = useCallback(() => {
     if (!canShop || cartItems.length === 0) return
     setPanel('checkout')
@@ -597,6 +949,7 @@ export default function App() {
         })
         setCart([])
         catalog.refresh().catch(() => {})
+        fetchNotifications({ silent: true })
         return { ok: true, order }
       } catch (error) {
         if (error?.status === 409) {
@@ -611,7 +964,7 @@ export default function App() {
         }
       }
     },
-    [canShop, userId, setCart, catalog, fetchOrders],
+    [canShop, userId, setCart, catalog, fetchOrders, fetchNotifications],
   )
 
   const handleCancelOrder = useCallback(
@@ -629,7 +982,10 @@ export default function App() {
             : previous,
         )
         catalog.refresh().catch(() => {})
-        showToast(`Pesanan ${updated.id} dibatalkan. Stok produk telah dikembalikan.`)
+        fetchNotifications({ silent: true })
+        showToast(
+          `Pesanan ${updated.id} dibatalkan. Stok produk telah dikembalikan dan paspor produk terkait dinonaktifkan.`,
+        )
         return { ok: true, order: updated }
       } catch (error) {
         const message = error.message || 'Pesanan tidak dapat dibatalkan.'
@@ -642,7 +998,7 @@ export default function App() {
         return { ok: false, error: message }
       }
     },
-    [canShop, userId, catalog, fetchOrders, showToast],
+    [canShop, userId, catalog, fetchOrders, fetchNotifications, showToast],
   )
 
   const handleContinueShopping = useCallback(() => {
@@ -729,8 +1085,26 @@ export default function App() {
         onAddToCart={handlePurchaseAdd}
         onQuickView={openQuickView}
         onQuickAdd={handleQuickAdd}
+        onWatchToggle={handleWatchToggle}
+        watches={watches}
+        sizes={sizes}
       />
     )
+  } else if (cleanPath.startsWith('/paspor/')) {
+    page = <PassportPage code={passportCode} />
+  } else if (cleanPath.startsWith('/hadiah/')) {
+    page = (
+      <GiftWishlistPage
+        token={giftToken}
+        route={route}
+        role={role}
+        canShop={canShop}
+        onBuy={handleGiftBuy}
+        onAutoAdd={handleGiftAutoAdd}
+      />
+    )
+  } else if (cleanPath.startsWith('/lacak/')) {
+    page = <TrackOrderPage token={trackToken} />
   } else if (cleanPath === '/journal') {
     page = <Journal onOpenArticle={openArticle} onOpenInfo={openInfo} />
   } else if (cleanPath === '/masuk') {
@@ -741,12 +1115,22 @@ export default function App() {
     page = user ? (
       <AccountPage
         user={user}
+        route={route}
         orders={orders}
         ordersLoading={ordersLoading}
         ordersError={ordersError}
         onRetryOrders={fetchOrders}
         onCancelOrder={handleCancelOrder}
         onLogout={handleLogout}
+        wishlist={canShop ? wishlist : EMPTY_LIST}
+        wishlistProducts={canShop ? wishlistProducts : EMPTY_LIST}
+        sizes={sizes}
+        sizesLoading={sizesLoading}
+        savedAddress={savedAddress}
+        onSaveSizes={handleSaveSizes}
+        onClearAddress={handleClearAddress}
+        onShareOrder={handleShareOrder}
+        onNotify={showToast}
       />
     ) : (
       <AuthRequired next="/akun" />
@@ -784,9 +1168,11 @@ export default function App() {
         route={route}
         cartCount={cartCount}
         wishlistCount={wishlistCount}
+        unreadCount={unreadCount}
         onOpen={togglePanel}
         onLogoClick={handleLogoClick}
         menuOpen={panel === 'menu'}
+        notificationsOpen={panel === 'notifications'}
         onLogout={handleLogout}
       />
 
@@ -798,10 +1184,28 @@ export default function App() {
 
       {/* ── Overlays ─────────────────────────────────────────── */}
       {panel === 'menu' ? (
-        <MobileMenu onClose={() => setPanel(null)} onOpenInfo={openInfo} onLogout={handleLogout} />
+        <MobileMenu
+          onClose={() => setPanel(null)}
+          onOpenInfo={openInfo}
+          onLogout={handleLogout}
+          onSearch={() => openPanel('search')}
+        />
       ) : null}
 
       {panel === 'search' ? <SearchOverlay onClose={() => setPanel(null)} /> : null}
+
+      {panel === 'notifications' && user ? (
+        <NotificationsDrawer
+          items={notifications}
+          unread={unreadCount}
+          loading={notificationsLoading}
+          error={notificationsError}
+          onClose={() => setPanel(null)}
+          onRead={handleReadNotification}
+          onReadAll={handleReadAllNotifications}
+          onRetry={() => fetchNotifications()}
+        />
+      ) : null}
 
       {panel === 'wishlist' && canShop ? (
         <WishlistDrawer
@@ -828,6 +1232,8 @@ export default function App() {
           user={user}
           items={cartItems}
           subtotal={subtotal}
+          savedAddress={savedAddress}
+          onAddressSaved={handleAddressSaved}
           onClose={() => setPanel(null)}
           onOrderPlaced={handleOrderPlaced}
           onContinueShopping={handleContinueShopping}
@@ -841,6 +1247,9 @@ export default function App() {
           onClose={() => setQuickViewProduct(null)}
           onAdd={handlePurchaseAdd}
           onToggleWishlist={toggleWishlist}
+          onWatchToggle={handleWatchToggle}
+          watches={watches}
+          sizes={sizes}
         />
       ) : null}
 

@@ -19,8 +19,11 @@ import {
 import QrisPayment from './QrisPayment'
 import { PAYMENT_METHODS, PROVINCES, SHIPPING_OPTIONS } from '../data/content'
 import { FREE_SHIPPING_THRESHOLD } from '../data/products'
+import { api } from '../lib/api'
 import { classNames, formatIDR } from '../lib/utils'
 import { useEscape, useFocusTrap } from '../hooks'
+
+const ADDRESS_TOUCH_FIELDS = new Set(['phone', 'address', 'city', 'province', 'postalCode'])
 
 const SHIPPING_ICONS = { reguler: Truck, ekspres: Zap, prioritas: Clock3 }
 const PAYMENT_ICONS = { bca: Landmark, qris: QrCode, card: CreditCard }
@@ -80,17 +83,44 @@ function Field({ id, label, error, optional, className, children }) {
   )
 }
 
-export default function CheckoutModal({ user, items, subtotal, onClose, onOrderPlaced, onContinueShopping }) {
+export default function CheckoutModal({
+  user,
+  items,
+  subtotal,
+  savedAddress = null,
+  onAddressSaved,
+  onClose,
+  onOrderPlaced,
+  onContinueShopping,
+}) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
 
+  const savedComplete = Boolean(savedAddress?.complete)
   const [step, setStep] = useState('shipping')
-  const [form, setForm] = useState(() => ({
-    ...INITIAL_FORM,
-    fullName: user?.name || '',
-    email: user?.email || '',
-    phone: user?.phone || '',
-  }))
+  const [form, setForm] = useState(() => {
+    const base = {
+      ...INITIAL_FORM,
+      fullName: user?.name || '',
+      email: user?.email || '',
+      phone: user?.phone || '',
+    }
+    if (savedAddress?.complete) {
+      return {
+        ...base,
+        fullName: savedAddress.fullName || base.fullName,
+        phone: savedAddress.phone || base.phone,
+        address: savedAddress.address || '',
+        city: savedAddress.city || '',
+        province: savedAddress.province || '',
+        postalCode: savedAddress.postalCode || '',
+      }
+    }
+    return base
+  })
+  const [saveAddress, setSaveAddress] = useState(true)
+  const addressTouchedRef = useRef(false)
+  const savedAppliedRef = useRef(Boolean(savedAddress?.complete))
   const [errors, setErrors] = useState({})
   const [shippingId, setShippingId] = useState('reguler')
   const [paymentId, setPaymentId] = useState('bca')
@@ -103,6 +133,21 @@ export default function CheckoutModal({ user, items, subtotal, onClose, onOrderP
   // yang datang bersamaan dengan kembalinya form ke langkah pengiriman.
   const errorsRef = useRef(errors)
   errorsRef.current = errors
+
+  // Alamat tersimpan bisa tiba setelah modal terbuka (profil masih dimuat); isi otomatis bila belum diubah.
+  useEffect(() => {
+    if (savedAppliedRef.current || !savedAddress?.complete || addressTouchedRef.current) return
+    savedAppliedRef.current = true
+    setForm((previous) => ({
+      ...previous,
+      fullName: savedAddress.fullName || previous.fullName,
+      phone: savedAddress.phone || previous.phone,
+      address: savedAddress.address || '',
+      city: savedAddress.city || '',
+      province: savedAddress.province || '',
+      postalCode: savedAddress.postalCode || '',
+    }))
+  }, [savedAddress])
 
   useEffect(() => {
     // Di layar kecil, .checkout__grid menjadi area gulir tunggal; di desktop
@@ -142,6 +187,7 @@ export default function CheckoutModal({ user, items, subtotal, onClose, onOrderP
 
   const handleChange = (event) => {
     const { name, value } = event.target
+    if (ADDRESS_TOUCH_FIELDS.has(name)) addressTouchedRef.current = true
     setForm((previous) => ({ ...previous, [name]: value }))
     if (errors[name]) {
       setErrors((previous) => {
@@ -220,6 +266,18 @@ export default function CheckoutModal({ user, items, subtotal, onClose, onOrderP
       setOrder(result.order)
       setErrors({})
       setStep('success')
+      // Buku alamat: simpan alamat pengiriman terbaru untuk mengisi checkout berikutnya.
+      if (saveAddress) {
+        const { fullName, phone, address, city, province, postalCode } = payload.customer
+        api
+          .put('/api/profile/address', { fullName, phone, address, city, province, postalCode })
+          .then((data) => {
+            if (data?.address) onAddressSaved?.(data.address)
+          })
+          .catch(() => {
+            // Pesanan sudah tercatat; gagal menyimpan alamat tidak mengganggu alur checkout.
+          })
+      }
       return
     }
 
@@ -299,7 +357,8 @@ export default function CheckoutModal({ user, items, subtotal, onClose, onOrderP
             <p className="checkout__success-lead">
               Pesanan <strong>{order.id}</strong> sudah tercatat di server KANA dan kini berstatus{' '}
               <strong>Diproses</strong>. Pantau perkembangannya di halaman Akun Saya — Admin akan
-              memperbarui status saat pesanan dikemas, dikirim, hingga selesai.
+              memperbarui status saat pesanan dikemas, dikirim, hingga selesai. Paspor produk digital
+              untuk setiap unit juga sudah terbit di Koleksi Saya.
             </p>
 
             <div className="checkout__success-card">
@@ -409,7 +468,11 @@ export default function CheckoutModal({ user, items, subtotal, onClose, onOrderP
                   {user ? (
                     <p className="checkout__prefill">
                       <ShieldCheck size={15} strokeWidth={1.8} aria-hidden="true" />
-                      Terisi dari akun <strong>{user.email}</strong>
+                      <span>
+                        Terisi dari akun <strong>{user.email}</strong>
+                        {savedComplete ? ' dan alamat pengiriman tersimpan' : ''} — masih bisa diubah
+                        bila penerima berbeda.
+                      </span>
                     </p>
                   ) : null}
 
@@ -526,6 +589,26 @@ export default function CheckoutModal({ user, items, subtotal, onClose, onOrderP
                         onChange={handleChange}
                       />
                     </Field>
+
+                    <div className="checkout__save-address field--full">
+                      <label className="checkbox">
+                        <input
+                          type="checkbox"
+                          checked={saveAddress}
+                          onChange={(event) => setSaveAddress(event.target.checked)}
+                        />
+                        <span className="checkbox__box" aria-hidden="true">
+                          <Check size={13} strokeWidth={2.6} />
+                        </span>
+                        <span>
+                          <strong>{savedComplete ? 'Perbarui alamat tersimpan' : 'Simpan alamat ini'}</strong>
+                          <span>
+                            Dipakai otomatis pada checkout berikutnya. Bisa dihapus kapan pun dari
+                            halaman Akun.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
                   </div>
 
                   <fieldset className="checkout__group">

@@ -5,6 +5,8 @@ import ProductCard from './ProductCard'
 import Reveal from './Reveal'
 import { getCategoryLabel } from '../data/products'
 import { useCatalog } from '../context/CatalogContext'
+import { useAuth } from '../context/AuthContext'
+import { pushRecent } from '../lib/recent'
 import { classNames } from '../lib/utils'
 
 export default function Product({
@@ -14,14 +16,30 @@ export default function Product({
   onAddToCart,
   onQuickView,
   onQuickAdd,
+  onWatchToggle,
+  watches,
+  sizes,
 }) {
-  const { getBySlug, getRelated } = useCatalog()
+  const { getBySlug, getById, getRelated } = useCatalog()
+  const { user } = useAuth()
   const product = getBySlug(slug)
   const [activeImage, setActiveImage] = useState(0)
+  const [recentIds, setRecentIds] = useState([])
+  const recentScope = user?.id || 'guest'
+  const productId = product?.id || ''
 
   useEffect(() => {
     setActiveImage(0)
   }, [slug])
+
+  // Catat produk yang baru saja dilihat untuk tampilan "Baru Dilihat" (localStorage per pengguna/tamu).
+  useEffect(() => {
+    if (!productId) {
+      setRecentIds([])
+      return
+    }
+    setRecentIds(pushRecent(recentScope, productId))
+  }, [recentScope, productId])
 
   if (!product) {
     return (
@@ -47,6 +65,11 @@ export default function Product({
   }
 
   const related = getRelated(product, 4)
+  const recentProducts = recentIds
+    .filter((id) => id !== product.id)
+    .map((id) => getById(id))
+    .filter((item) => item && item.status === 'active' && item.id !== product.id)
+    .slice(0, 4)
   const categoryLabel = getCategoryLabel(product.category)
   const images = product.images
   const currentImage = images[Math.min(activeImage, images.length - 1)] || images[0]
@@ -122,6 +145,9 @@ export default function Product({
               wished={wishlist.includes(product.id)}
               onToggleWishlist={onToggleWishlist}
               onAdd={onAddToCart}
+              onWatchToggle={onWatchToggle}
+              watches={watches}
+              sizes={sizes}
             />
           </div>
         </div>
@@ -158,6 +184,39 @@ export default function Product({
           </div>
         </div>
       </section>
+
+      {recentProducts.length > 0 ? (
+        <section className="section recent-section" aria-labelledby="recent-title">
+          <div className="container">
+            <div className="section-head">
+              <Reveal className="section-head__main">
+                <span className="eyebrow">Baru Dilihat</span>
+                <h2 id="recent-title" className="section-title">
+                  Kembali ke yang <em>sempat Anda lihat.</em>
+                </h2>
+              </Reveal>
+              <Reveal className="section-head__aside" delay={100}>
+                <a href="#/shop" className="link-arrow">
+                  Jelajahi semua koleksi
+                </a>
+              </Reveal>
+            </div>
+            <div className="products-grid products-grid--related">
+              {recentProducts.map((item, index) => (
+                <Reveal key={item.id} delay={(index % 4) * 70}>
+                  <ProductCard
+                    product={item}
+                    wished={wishlist.includes(item.id)}
+                    onToggleWishlist={onToggleWishlist}
+                    onQuickView={onQuickView}
+                    onQuickAdd={onQuickAdd}
+                  />
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
     </div>
   )
 }

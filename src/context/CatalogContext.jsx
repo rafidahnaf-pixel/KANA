@@ -8,6 +8,18 @@ function catalogEndpoint(role) {
   return role === 'admin' ? '/api/products?scope=all' : '/api/products'
 }
 
+/** Melampirkan jumlah pemantau (khusus admin) agar lencana di daftar produk ikut segar setelah edit. */
+function withWatchers(product, watchers) {
+  const source = watchers && typeof watchers === 'object' ? watchers : product?.watchers
+  return {
+    ...product,
+    watchers: {
+      stock: Number(source?.stock) || 0,
+      price: Number(source?.price) || 0,
+    },
+  }
+}
+
 export function CatalogProvider({ children }) {
   const { user, authReady } = useAuth()
   const role = user?.role ?? 'guest'
@@ -60,8 +72,9 @@ export function CatalogProvider({ children }) {
   const createProduct = useCallback(async (input) => {
     try {
       const data = await api.post('/api/admin/products', input)
-      setProducts((previous) => [...previous, data.product])
-      return { ok: true, product: data.product }
+      const product = withWatchers(data.product, data.watchers)
+      setProducts((previous) => [...previous, product])
+      return { ok: true, product }
     } catch (requestError) {
       return {
         ok: false,
@@ -75,10 +88,11 @@ export function CatalogProvider({ children }) {
   const updateProduct = useCallback(async (id, input) => {
     try {
       const data = await api.put(`/api/admin/products/${encodeURIComponent(id)}`, input)
+      const product = withWatchers(data.product, data.watchers)
       setProducts((previous) =>
-        previous.map((product) => (product.id === id ? data.product : product)),
+        previous.map((item) => (item.id === id ? product : item)),
       )
-      return { ok: true, product: data.product }
+      return { ok: true, product }
     } catch (requestError) {
       return {
         ok: false,
@@ -103,13 +117,14 @@ export function CatalogProvider({ children }) {
   const restoreProduct = useCallback(async (snapshot) => {
     try {
       const data = await api.post('/api/admin/products/restore', { product: snapshot })
+      const product = withWatchers(data.product, data.watchers)
       setProducts((previous) => {
-        if (previous.some((item) => item.id === data.product.id || item.slug === data.product.slug)) {
+        if (previous.some((item) => item.id === product.id || item.slug === product.slug)) {
           return previous
         }
-        return [...previous, data.product]
+        return [...previous, product]
       })
-      return { ok: true, product: data.product }
+      return { ok: true, product }
     } catch (requestError) {
       return { ok: false, error: requestError.message || 'Produk tidak dapat dikembalikan.' }
     }

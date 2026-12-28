@@ -84,7 +84,9 @@ const SCHEMA = `
     gift_note TEXT NOT NULL DEFAULT '',
     estimated_delivery TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    share_token TEXT,
+    share_enabled INTEGER NOT NULL DEFAULT 0
   );
 
   CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders(user_id, created_at DESC);
@@ -103,7 +105,90 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id, id);
+
+  CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT '',
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    read_at TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id DESC);
+
+  CREATE TABLE IF NOT EXISTS product_watches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('stock', 'price')),
+    target_price INTEGER,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, product_id, kind)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_product_watches_product ON product_watches(product_id, kind);
+
+  CREATE TABLE IF NOT EXISTS user_profiles (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    sizes_json TEXT NOT NULL DEFAULT '{}',
+    address_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS gift_wishlists (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token TEXT UNIQUE,
+    active INTEGER NOT NULL DEFAULT 0,
+    display_name TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    items_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS passports (
+    code TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    color TEXT NOT NULL,
+    image TEXT NOT NULL DEFAULT '',
+    purchased_at TEXT NOT NULL,
+    warranty_months INTEGER NOT NULL DEFAULT 24,
+    warranty_ends_at TEXT NOT NULL,
+    care TEXT NOT NULL DEFAULT '',
+    specs_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'void')),
+    void_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_passports_user ON passports(user_id, purchased_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_passports_order ON passports(order_id);
 `
+
+/* Basis data lama (sebelum fitur tautan lacak) belum memiliki kolom berbagi pesanan. */
+function migrateLegacyTables(db) {
+  const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map((column) => column.name))
+  if (!orderColumns.has('share_token')) db.exec('ALTER TABLE orders ADD COLUMN share_token TEXT')
+  if (!orderColumns.has('share_enabled')) {
+    db.exec('ALTER TABLE orders ADD COLUMN share_enabled INTEGER NOT NULL DEFAULT 0')
+  }
+  const profileColumns = new Set(
+    db.prepare('PRAGMA table_info(user_profiles)').all().map((column) => column.name),
+  )
+  if (!profileColumns.has('address_json')) {
+    db.exec("ALTER TABLE user_profiles ADD COLUMN address_json TEXT NOT NULL DEFAULT '{}'")
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_share_token ON orders(share_token) WHERE share_token IS NOT NULL')
+  db.exec('CREATE INDEX IF NOT EXISTS idx_gift_wishlists_token ON gift_wishlists(token)')
+}
 
 function ensureParentDirectory(dbPath) {
   if (!dbPath || dbPath === ':memory:') return
@@ -172,6 +257,7 @@ export function openDatabase(dbPath = process.env.KANA_DB_PATH || DEFAULT_DB_PAT
   }
   db.exec('PRAGMA foreign_keys = ON;')
   db.exec(SCHEMA)
+  migrateLegacyTables(db)
 
   runInTransaction(db, () => {
     seedUsers(db)
@@ -269,7 +355,11 @@ export function listOrderEvents(db, orderId) {
     }))
 }
 
-export function serializeOrder(db, row, { includeAccount = false, includeEvents = true } = {}) {
+export function serializeOrder(
+  db,
+  row,
+  { includeAccount = false, includeEvents = true, includeShare = false } = {},
+) {
   if (!row) return null
   let customer = {}
   let items = []
@@ -310,6 +400,12 @@ export function serializeOrder(db, row, { includeAccount = false, includeEvents 
       id: row.user_id,
       name: row.account_name || '',
       email: row.account_email || '',
+    }
+  }
+  if (includeShare) {
+    order.share = {
+      enabled: Boolean(row.share_enabled && row.share_token),
+      token: row.share_enabled && row.share_token ? row.share_token : null,
     }
   }
   if (includeEvents) order.events = listOrderEvents(db, row.id)

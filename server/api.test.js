@@ -5,6 +5,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createApp } from './app.js'
 import { openDatabase } from './db.js'
+import { PASSPORT_PATTERN } from './features.js'
 
 let tempDir
 let db
@@ -43,7 +44,7 @@ function makeClient() {
     post: (urlPath, body = {}) => request(urlPath, { method: 'POST', body }),
     put: (urlPath, body = {}) => request(urlPath, { method: 'PUT', body }),
     patch: (urlPath, body = {}) => request(urlPath, { method: 'PATCH', body }),
-    delete: (urlPath) => request(urlPath, { method: 'DELETE' }),
+    delete: (urlPath, body) => request(urlPath, { method: 'DELETE', body }),
     clearCookie() {
       cookie = ''
     },
@@ -530,4 +531,905 @@ test('admin: daftar semua pesanan, ringkasan, alur status, dan pembatalan mengem
     (await user.get('/api/products')).data.products.find((item) => item.id === product.id).stock,
     beforeStock,
   )
+})
+
+/* ══════════════════════════════════════════════════════════════
+   Fitur lanjutan: notifikasi, daftar tunggu & pantau harga,
+   Paspor Produk, profil ukuran + alamat, wishlist hadiah, lacak
+   ══════════════════════════════════════════════════════════════ */
+
+async function loginClient(email, password) {
+  const client = makeClient()
+  const result = await client.post('/api/auth/login', { email, password })
+  assert.equal(result.status, 200, `login ${email} seharusnya berhasil`)
+  return client
+}
+
+async function registerClient(name, email) {
+  const client = makeClient()
+  const result = await client.post('/api/auth/register', {
+    name,
+    email,
+    phone: '0812-7000-8000',
+    password: 'Rahasia123',
+    confirmPassword: 'Rahasia123',
+  })
+  assert.equal(result.status, 201, `registrasi ${email} seharusnya berhasil`)
+  return client
+}
+
+function rupiah(value) {
+  return `Rp${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value)}`
+}
+
+test('notifikasi in-app: paspor terbit, status admin, pembatalan, tandai dibaca, dan isolasi akun', async () => {
+  const owner = await registerClient('Nadia Notif', 'nadia.notif@example.com')
+  const other = await registerClient('Oscar Lain', 'oscar.lain@example.com')
+  const guest = makeClient()
+
+  assert.equal((await guest.get('/api/notifications')).status, 401)
+  assert.equal((await guest.post('/api/notifications/read-all')).status, 401)
+
+  const initial = await owner.get('/api/notifications')
+  assert.equal(initial.status, 200)
+  assert.deepEqual(initial.data.notifications, [])
+  assert.equal(initial.data.unread, 0)
+
+  const products = (await owner.get('/api/products')).data.products
+  const product = [...products].sort((a, b) => b.stock - a.stock)[0]
+  assert.ok(product.stock >= 3)
+
+  // 1) Pesanan baru → notifikasi paspor produk terbit.
+  const placed = await owner.post(
+    '/api/orders',
+    orderPayload([{ productId: product.id, color: product.colors[0].name, qty: 1 }]),
+  )
+  assert.equal(placed.status, 201)
+  const orderId = placed.data.order.id
+
+  let inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 1)
+  assert.equal(inbox.notifications.length, 1)
+  assert.equal(inbox.notifications[0].kind, 'passport')
+  assert.match(inbox.notifications[0].title, /paspor/i)
+  assert.equal(inbox.notifications[0].link, '/akun?bagian=paspor')
+  assert.equal(inbox.notifications[0].read, false)
+  assert.equal(inbox.notifications[0].readAt, null)
+  assert.ok(inbox.notifications[0].message.includes(orderId))
+
+  // 2) Admin mengubah status → notifikasi order_status dengan catatan admin.
+  const packed = await admin.patch(`/api/admin/orders/${orderId}/status`, { status: 'packed' })
+  assert.equal(packed.status, 200)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 2)
+  assert.equal(inbox.notifications[0].kind, 'order_status')
+  assert.equal(inbox.notifications[0].title, `Pesanan ${orderId} · Dikemas`)
+  assert.equal(inbox.notifications[0].link, '/akun?bagian=pesanan')
+  assert.ok(inbox.notifications[0].message.includes('Status pesanan Anda kini Dikemas'))
+  assert.ok(inbox.notifications[0].message.includes('Pesanan sedang dikemas oleh tim KANA.'))
+
+  const shipped = await admin.patch(`/api/admin/orders/${orderId}/status`, {
+    status: 'shipped',
+    note: 'Resi UJI-7788',
+  })
+  assert.equal(shipped.status, 200)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 3)
+  assert.equal(inbox.notifications[0].title, `Pesanan ${orderId} · Dikirim`)
+  assert.ok(inbox.notifications[0].message.includes('Resi UJI-7788'))
+
+  // 3) Tandai satu notifikasi dibaca (idempoten) + isolasi akun lain.
+  const targetId = inbox.notifications[0].id
+  const readOne = await owner.post(`/api/notifications/${targetId}/read`)
+  assert.equal(readOne.status, 200)
+  assert.equal(readOne.data.notification.id, targetId)
+  assert.equal(readOne.data.notification.read, true)
+  assert.ok(readOne.data.notification.readAt)
+  assert.equal(readOne.data.unread, 2)
+  const readAgain = await owner.post(`/api/notifications/${targetId}/read`)
+  assert.equal(readAgain.status, 200)
+  assert.equal(readAgain.data.unread, 2)
+
+  assert.equal((await owner.post('/api/notifications/abc/read')).status, 404)
+  assert.equal((await owner.post('/api/notifications/999999/read')).status, 404)
+
+  const otherInbox = (await other.get('/api/notifications')).data
+  assert.deepEqual(otherInbox.notifications, [])
+  assert.equal(otherInbox.unread, 0)
+  assert.equal((await other.post(`/api/notifications/${targetId}/read`)).status, 404)
+  assert.equal((await admin.post(`/api/notifications/${targetId}/read`)).status, 404)
+  const adminInbox = (await admin.get('/api/notifications')).data
+  assert.ok(!adminInbox.notifications.some((item) => item.id === targetId))
+
+  // 4) Tandai semua dibaca → unread 0; notifikasi berikutnya kembali belum dibaca.
+  const readAll = await owner.post('/api/notifications/read-all')
+  assert.equal(readAll.status, 200)
+  assert.equal(readAll.data.unread, 0)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 0)
+  assert.ok(inbox.notifications.every((item) => item.read === true && item.readAt))
+  assert.equal((await owner.post('/api/notifications/read-all')).data.unread, 0)
+
+  const completed = await admin.patch(`/api/admin/orders/${orderId}/status`, { status: 'completed' })
+  assert.equal(completed.status, 200)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 1)
+  assert.equal(inbox.notifications[0].title, `Pesanan ${orderId} · Selesai`)
+
+  // 5) User membatalkan pesanan sendiri → paspor dinonaktifkan (notifikasi passport).
+  const second = await owner.post(
+    '/api/orders',
+    orderPayload([{ productId: product.id, color: product.colors[0].name, qty: 1 }]),
+  )
+  assert.equal(second.status, 201)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 2)
+  assert.equal(inbox.notifications[0].kind, 'passport')
+  assert.ok(inbox.notifications[0].message.includes(second.data.order.id))
+
+  const cancelOwn = await owner.post(`/api/orders/${second.data.order.id}/cancel`)
+  assert.equal(cancelOwn.status, 200)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 3)
+  assert.equal(inbox.notifications[0].kind, 'passport')
+  assert.equal(inbox.notifications[0].title, 'Paspor produk dinonaktifkan')
+  assert.equal(inbox.notifications[0].link, '/akun?bagian=paspor')
+  assert.ok(inbox.notifications[0].message.includes(second.data.order.id))
+  assert.ok(inbox.notifications[0].message.includes('1 paspor produk'))
+
+  // 6) Admin membatalkan pesanan → pesan pembatalan menyebut jumlah paspor yang hangus.
+  const third = await owner.post(
+    '/api/orders',
+    orderPayload([{ productId: product.id, color: product.colors[0].name, qty: 1 }]),
+  )
+  assert.equal(third.status, 201)
+  const thirdId = third.data.order.id
+  const cancelByAdmin = await admin.patch(`/api/admin/orders/${thirdId}/status`, {
+    status: 'cancelled',
+    note: 'Batal uji gudang',
+  })
+  assert.equal(cancelByAdmin.status, 200)
+  inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.unread, 5)
+  assert.equal(inbox.notifications[0].kind, 'order_status')
+  assert.equal(inbox.notifications[0].title, `Pesanan ${thirdId} dibatalkan`)
+  assert.equal(inbox.notifications[0].link, '/akun?bagian=pesanan')
+  assert.ok(inbox.notifications[0].message.includes('Admin membatalkan pesanan Anda'))
+  assert.ok(inbox.notifications[0].message.includes('Batal uji gudang'))
+  assert.ok(inbox.notifications[0].message.includes('1 paspor produk'))
+  assert.ok(!inbox.notifications[0].message.includes('undefined'))
+  assert.equal(JSON.stringify(inbox).includes('@'), false)
+})
+
+test('daftar tunggu restock sekali pakai & pantau harga memperbarui target', async () => {
+  const watcher = await registerClient('Wulan Pantau', 'wulan.pantau@example.com')
+  const guest = makeClient()
+
+  assert.equal((await guest.get('/api/watches')).status, 401)
+  assert.equal((await guest.put('/api/watches', { productId: 'x', kind: 'stock' })).status, 401)
+  assert.equal((await guest.delete('/api/watches', { productId: 'x', kind: 'stock' })).status, 401)
+  assert.equal((await admin.get('/api/watches')).status, 403)
+  assert.equal((await admin.put('/api/watches', { productId: 'x', kind: 'stock' })).status, 403)
+  assert.equal((await admin.delete('/api/watches', { productId: 'x', kind: 'stock' })).status, 403)
+  assert.deepEqual((await watcher.get('/api/watches')).data.watches, [])
+
+  const all = (await admin.get('/api/products?scope=all')).data.products
+  const target = [...all]
+    .filter((item) => item.status === 'active' && item.stock > 0)
+    .sort((a, b) => b.stock - a.stock)[0]
+  assert.ok(target)
+  const originalPrice = target.price
+  const originalStock = target.stock
+
+  // Validasi dasar.
+  assert.equal((await watcher.put('/api/watches', { productId: target.id, kind: 'lain' })).status, 422)
+  assert.equal(
+    (await watcher.put('/api/watches', { productId: 'tidak-ada', kind: 'stock' })).status,
+    404,
+  )
+  // Stok masih tersedia → daftar tunggu restock ditolak.
+  const inStock = await watcher.put('/api/watches', { productId: target.id, kind: 'stock' })
+  assert.equal(inStock.status, 409)
+  assert.match(inStock.data.error, /masih tersedia/i)
+
+  // Jadikan stok habis, lalu daftar tunggu restock & pantau harga.
+  const soldOut = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(target, { stock: '0' }),
+  )
+  assert.equal(soldOut.status, 200)
+  const soldOutProduct = soldOut.data.product
+  assert.equal(soldOutProduct.stock, 0)
+
+  const stockWatch = await watcher.put('/api/watches', { productId: target.id, kind: 'stock' })
+  assert.equal(stockWatch.status, 200)
+  assert.equal(stockWatch.data.watch.kind, 'stock')
+  assert.equal(stockWatch.data.watch.targetPrice, null)
+  assert.equal(stockWatch.data.watches.length, 1)
+  // Idempoten: mendaftar dua kali tidak menggandakan baris.
+  const stockAgain = await watcher.put('/api/watches', { productId: target.id, kind: 'stock' })
+  assert.equal(stockAgain.data.watches.length, 1)
+
+  // targetPrice di atas harga saat ini dibatasi ke harga saat ini.
+  const priceWatch = await watcher.put('/api/watches', {
+    productId: target.id,
+    kind: 'price',
+    targetPrice: originalPrice + 500000,
+  })
+  assert.equal(priceWatch.status, 200)
+  assert.equal(priceWatch.data.watch.kind, 'price')
+  assert.equal(priceWatch.data.watch.targetPrice, originalPrice)
+  assert.equal(priceWatch.data.watches.length, 2)
+
+  // Admin melihat jumlah pemantau di katalog lengkap & respons edit.
+  const withWatchers = (await admin.get('/api/products?scope=all')).data.products.find(
+    (item) => item.id === target.id,
+  )
+  assert.deepEqual(withWatchers.watchers, { stock: 1, price: 1 })
+  const touched = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(soldOutProduct),
+  )
+  assert.equal(touched.status, 200)
+  assert.deepEqual(touched.data.watchers, { stock: 1, price: 1 })
+  // Katalog publik tidak membocorkan jumlah pemantau.
+  const publicProduct = (await guest.get('/api/products')).data.products.find(
+    (item) => item.id === target.id,
+  )
+  assert.equal(publicProduct.watchers, undefined)
+
+  // Restock 0 → 5 sekaligus turunkan harga di bawah target.
+  const droppedPrice = originalPrice - 50000
+  const restocked = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(soldOutProduct, { stock: '5', price: String(droppedPrice) }),
+  )
+  assert.equal(restocked.status, 200)
+  assert.equal(restocked.data.product.stock, 5)
+  assert.equal(restocked.data.product.price, droppedPrice)
+  assert.deepEqual(restocked.data.watchers, { stock: 0, price: 1 })
+
+  let inbox = (await watcher.get('/api/notifications')).data
+  const stockNotes = inbox.notifications.filter((item) => item.kind === 'stock_ready')
+  assert.equal(stockNotes.length, 1)
+  assert.ok(stockNotes[0].title.includes(target.name))
+  assert.ok(stockNotes[0].title.includes('kembali tersedia'))
+  assert.ok(stockNotes[0].message.includes('tersedia lagi'))
+  assert.equal(stockNotes[0].link, `/product/${target.slug}`)
+  assert.equal(stockNotes[0].read, false)
+
+  let priceNotes = inbox.notifications.filter((item) => item.kind === 'price_drop')
+  assert.equal(priceNotes.length, 1)
+  assert.ok(priceNotes[0].title.includes('turun'))
+  assert.ok(priceNotes[0].message.includes(rupiah(droppedPrice)))
+  assert.ok(priceNotes[0].message.includes(rupiah(originalPrice)))
+  assert.equal(priceNotes[0].link, `/product/${target.slug}`)
+
+  // Daftar tunggu sekali pakai: watch stok terhapus setelah kabar terkirim.
+  let watches = (await watcher.get('/api/watches')).data.watches
+  assert.equal(watches.length, 1)
+  assert.equal(watches[0].kind, 'price')
+  assert.equal(watches[0].targetPrice, droppedPrice)
+
+  // Harga turun lagi → kabar kedua; acuan target diperbarui ke harga terbaru.
+  const secondPrice = originalPrice - 60000
+  const droppedAgain = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(restocked.data.product, { price: String(secondPrice) }),
+  )
+  assert.equal(droppedAgain.status, 200)
+  assert.deepEqual(droppedAgain.data.watchers, { stock: 0, price: 1 })
+  inbox = (await watcher.get('/api/notifications')).data
+  priceNotes = inbox.notifications.filter((item) => item.kind === 'price_drop')
+  assert.equal(priceNotes.length, 2)
+  assert.ok(priceNotes[0].message.includes(rupiah(secondPrice)))
+  assert.ok(priceNotes[0].message.includes(rupiah(droppedPrice)))
+  watches = (await watcher.get('/api/watches')).data.watches
+  assert.equal(watches[0].targetPrice, secondPrice)
+
+  // Harga naik → tidak ada kabar tambahan dan target tidak berubah.
+  const raised = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(droppedAgain.data.product, { price: String(originalPrice) }),
+  )
+  assert.equal(raised.status, 200)
+  priceNotes = (await watcher.get('/api/notifications')).data.notifications.filter(
+    (item) => item.kind === 'price_drop',
+  )
+  assert.equal(priceNotes.length, 2)
+  assert.equal(
+    (await watcher.get('/api/watches')).data.watches[0].targetPrice,
+    secondPrice,
+  )
+
+  // Siklus habis → tersedia berikutnya tidak lagi mengirim kabar stok (sekali pakai).
+  const zeroAgain = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(raised.data.product, { stock: '0' }),
+  )
+  assert.equal(zeroAgain.status, 200)
+  const restockAgain = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(zeroAgain.data.product, { stock: '5' }),
+  )
+  assert.equal(restockAgain.status, 200)
+  assert.equal(
+    (await watcher.get('/api/notifications')).data.notifications.filter(
+      (item) => item.kind === 'stock_ready',
+    ).length,
+    1,
+  )
+  assert.equal((await watcher.get('/api/watches')).data.watches.length, 1)
+
+  // Batalkan pantauan harga.
+  const removed = await watcher.delete('/api/watches', { productId: target.id, kind: 'price' })
+  assert.equal(removed.status, 200)
+  assert.deepEqual(removed.data.watches, [])
+  assert.deepEqual(
+    (await watcher.delete('/api/watches', { productId: target.id, kind: 'price' })).data.watches,
+    [],
+  )
+  assert.equal((await watcher.delete('/api/watches', { productId: target.id, kind: 'salah' })).status, 422)
+  assert.equal((await watcher.delete('/api/watches', {})).status, 422)
+
+  // Kembalikan produk ke kondisi semula.
+  const restored = await admin.put(
+    `/api/admin/products/${target.id}`,
+    productUpdatePayload(restockAgain.data.product, {
+      stock: String(originalStock),
+      price: String(originalPrice),
+    }),
+  )
+  assert.equal(restored.status, 200)
+  assert.equal(restored.data.product.stock, originalStock)
+  assert.equal(restored.data.product.price, originalPrice)
+  assert.deepEqual(restored.data.watchers, { stock: 0, price: 0 })
+})
+
+test('Paspor Produk: satu per unit, unik, publik tanpa data pribadi, hangus saat batal', async () => {
+  const owner = await registerClient('Dimas Paspor', 'dimas.paspor@example.com')
+  const guest = makeClient()
+
+  assert.equal((await guest.get('/api/passports')).status, 401)
+  assert.equal((await admin.get('/api/passports')).status, 403)
+  assert.deepEqual((await owner.get('/api/passports')).data.passports, [])
+
+  const products = (await owner.get('/api/products')).data.products
+  const watchProduct = products
+    .filter((item) => item.category === 'watches' && item.stock >= 2)
+    .sort((a, b) => b.stock - a.stock)[0]
+  const bagProduct = products
+    .filter((item) => item.category === 'bags' && item.stock >= 1)
+    .sort((a, b) => b.stock - a.stock)[0]
+  assert.ok(watchProduct, 'butuh produk jam dengan stok minimal 2')
+  assert.ok(bagProduct, 'butuh produk tas dengan stok minimal 1')
+
+  const placed = await owner.post(
+    '/api/orders',
+    orderPayload([
+      { productId: watchProduct.id, color: watchProduct.colors[0].name, qty: 2 },
+      { productId: bagProduct.id, color: bagProduct.colors[0].name, qty: 1 },
+    ]),
+  )
+  assert.equal(placed.status, 201)
+  const order = placed.data.order
+  assert.deepEqual(order.share, { enabled: false, token: null })
+
+  const list = await owner.get('/api/passports')
+  assert.equal(list.status, 200)
+  const passports = list.data.passports
+  assert.equal(passports.length, 3)
+  assert.equal(new Set(passports.map((item) => item.code)).size, 3)
+  assert.ok(passports.every((item) => PASSPORT_PATTERN.test(item.code)))
+  const watchPassports = passports.filter((item) => item.code.startsWith('KNA-W-'))
+  const bagPassports = passports.filter((item) => item.code.startsWith('KNA-B-'))
+  assert.equal(watchPassports.length, 2)
+  assert.equal(bagPassports.length, 1)
+  assert.equal(watchPassports[0].productId, watchProduct.id)
+  assert.equal(watchPassports[0].color, watchProduct.colors[0].name)
+  assert.equal(bagPassports[0].productId, bagProduct.id)
+
+  const expectedKeys = [
+    'care',
+    'category',
+    'code',
+    'color',
+    'createdAt',
+    'image',
+    'productId',
+    'productName',
+    'purchasedAt',
+    'specs',
+    'status',
+    'voidReason',
+    'warrantyEndsAt',
+    'warrantyMonths',
+  ]
+  passports.forEach((passport) => {
+    assert.deepEqual(Object.keys(passport).sort(), expectedKeys)
+    assert.equal(passport.status, 'active')
+    assert.equal(passport.voidReason, '')
+    assert.ok(passport.warrantyMonths >= 12)
+    assert.ok(new Date(passport.warrantyEndsAt).getTime() > new Date(passport.purchasedAt).getTime())
+    assert.ok(Array.isArray(passport.specs))
+    assert.equal(typeof passport.care, 'string')
+  })
+
+  // Verifikasi publik: tanpa akun, kode huruf kecil tetap dikenali, tanpa data pribadi.
+  const code = watchPassports[0].code
+  const publicLookup = await guest.get(`/api/passports/${code.toLowerCase()}`)
+  assert.equal(publicLookup.status, 200)
+  assert.equal(publicLookup.data.passport.code, code)
+  assert.deepEqual(Object.keys(publicLookup.data.passport).sort(), expectedKeys)
+  const publicJson = JSON.stringify(publicLookup.data)
+  assert.ok(!publicJson.includes('dimas.paspor@example.com'))
+  assert.ok(!publicJson.includes('Dimas Paspor'))
+  assert.equal(publicJson.includes(order.id), false)
+
+  assert.equal((await guest.get('/api/passports/KNA-W-2222-2222')).status, 404)
+  assert.equal((await guest.get('/api/passports/bukan-kode')).status, 404)
+  assert.equal((await guest.get('/api/passports/KNA-X-2222-2222')).status, 404)
+
+  // Akun lain tidak melihat paspor milik pemilik.
+  const other = await registerClient('Eka Lain', 'eka.lain@example.com')
+  assert.deepEqual((await other.get('/api/passports')).data.passports, [])
+
+  // Pembatalan pesanan oleh pembeli → semua paspor pesanan itu hangus.
+  const cancelled = await owner.post(`/api/orders/${order.id}/cancel`)
+  assert.equal(cancelled.status, 200)
+  const afterCancel = (await owner.get('/api/passports')).data.passports
+  assert.equal(afterCancel.length, 3)
+  assert.ok(afterCancel.every((item) => item.status === 'void' && item.voidReason.length > 0))
+  const voidLookup = await guest.get(`/api/passports/${code}`)
+  assert.equal(voidLookup.status, 200)
+  assert.equal(voidLookup.data.passport.status, 'void')
+  assert.ok(voidLookup.data.passport.voidReason.length > 0)
+
+  const inbox = (await owner.get('/api/notifications')).data
+  assert.equal(inbox.notifications[0].kind, 'passport')
+  assert.equal(inbox.notifications[0].title, 'Paspor produk dinonaktifkan')
+  assert.ok(inbox.notifications[0].message.includes(order.id))
+  assert.ok(inbox.notifications[0].message.includes('3 paspor'))
+
+  // Stok kembali seperti sebelum pesanan.
+  const afterProducts = (await guest.get('/api/products')).data.products
+  assert.equal(afterProducts.find((item) => item.id === watchProduct.id).stock, watchProduct.stock)
+  assert.equal(afterProducts.find((item) => item.id === bagProduct.id).stock, bagProduct.stock)
+})
+
+test('profil ukuran & alamat pengiriman tersimpan: validasi, persistensi, dan peran', async () => {
+  const owner = await registerClient('Sari Profil', 'sari.profil@example.com')
+  const guest = makeClient()
+
+  assert.equal((await guest.get('/api/profile')).status, 401)
+  assert.equal((await guest.put('/api/profile/sizes', { wristCm: 16 })).status, 401)
+  assert.equal((await guest.put('/api/profile/address', {})).status, 401)
+  assert.equal((await guest.delete('/api/profile/address')).status, 401)
+  assert.equal((await admin.put('/api/profile/sizes', { wristCm: 16 })).status, 403)
+  assert.equal((await admin.put('/api/profile/address', {})).status, 403)
+  assert.equal((await admin.delete('/api/profile/address')).status, 403)
+  assert.equal((await admin.get('/api/profile')).status, 200)
+
+  const initial = await owner.get('/api/profile')
+  assert.equal(initial.status, 200)
+  assert.deepEqual(initial.data.sizes, {
+    wristCm: null,
+    ringSize: null,
+    faceWidthMm: null,
+    updatedAt: null,
+  })
+  assert.equal(initial.data.address.complete, false)
+  assert.equal(initial.data.address.updatedAt, null)
+  assert.equal(initial.data.address.fullName, '')
+
+  // Nilai valid: koma desimal diterima, kolom kosong boleh null.
+  const savedSizes = await owner.put('/api/profile/sizes', {
+    wristCm: '16,5',
+    ringSize: 7,
+    faceWidthMm: null,
+  })
+  assert.equal(savedSizes.status, 200)
+  assert.equal(savedSizes.data.sizes.wristCm, 16.5)
+  assert.equal(savedSizes.data.sizes.ringSize, 7)
+  assert.equal(savedSizes.data.sizes.faceWidthMm, null)
+  assert.ok(savedSizes.data.sizes.updatedAt)
+
+  // Batas atas/bawah diterima.
+  const bounds = await owner.put('/api/profile/sizes', {
+    wristCm: 24,
+    ringSize: 4,
+    faceWidthMm: 180,
+  })
+  assert.equal(bounds.status, 200)
+  assert.deepEqual(
+    { ...bounds.data.sizes, updatedAt: null },
+    { wristCm: 24, ringSize: 4, faceWidthMm: 180, updatedAt: null },
+  )
+
+  // Di luar rentang / bukan angka → 422 dengan errors per kolom, data lama tidak berubah.
+  const invalid = await owner.put('/api/profile/sizes', {
+    wristCm: 30,
+    ringSize: 2,
+    faceWidthMm: 300,
+  })
+  assert.equal(invalid.status, 422)
+  assert.ok(invalid.data.errors.wristCm)
+  assert.ok(invalid.data.errors.ringSize)
+  assert.ok(invalid.data.errors.faceWidthMm)
+  const notNumber = await owner.put('/api/profile/sizes', { wristCm: 'bukan-angka' })
+  assert.equal(notNumber.status, 422)
+  assert.ok(notNumber.data.errors.wristCm)
+  assert.equal(notNumber.data.errors.ringSize, undefined)
+
+  const persisted = await owner.get('/api/profile')
+  assert.equal(persisted.data.sizes.wristCm, 24)
+  assert.equal(persisted.data.sizes.ringSize, 4)
+  assert.equal(persisted.data.sizes.faceWidthMm, 180)
+
+  // Kosongkan semua ukuran (opsional).
+  const cleared = await owner.put('/api/profile/sizes', { wristCm: '', ringSize: null })
+  assert.equal(cleared.status, 200)
+  assert.equal(cleared.data.sizes.wristCm, null)
+  assert.equal(cleared.data.sizes.ringSize, null)
+  assert.equal(cleared.data.sizes.faceWidthMm, null)
+
+  // Alamat tersimpan.
+  const addressPayload = {
+    fullName: 'Sari Profil',
+    phone: '0812-7000-8000',
+    address: 'Jl. Melati No. 7',
+    city: 'Bandung',
+    province: 'Jawa Barat',
+    postalCode: '40115',
+    email: 'diabaikan@example.com',
+  }
+  const savedAddress = await owner.put('/api/profile/address', addressPayload)
+  assert.equal(savedAddress.status, 200)
+  assert.equal(savedAddress.data.address.fullName, 'Sari Profil')
+  assert.equal(savedAddress.data.address.phone, '0812-7000-8000')
+  assert.equal(savedAddress.data.address.address, 'Jl. Melati No. 7')
+  assert.equal(savedAddress.data.address.city, 'Bandung')
+  assert.equal(savedAddress.data.address.province, 'Jawa Barat')
+  assert.equal(savedAddress.data.address.postalCode, '40115')
+  assert.equal(savedAddress.data.address.complete, true)
+  assert.ok(savedAddress.data.address.updatedAt)
+  assert.equal(savedAddress.data.address.email, undefined)
+
+  const afterAddress = await owner.get('/api/profile')
+  assert.equal(afterAddress.data.address.complete, true)
+  assert.equal(afterAddress.data.address.city, 'Bandung')
+
+  // Validasi alamat memakai aturan yang sama dengan checkout.
+  const badAddress = await owner.put('/api/profile/address', {
+    fullName: '',
+    phone: '12',
+    address: 'x',
+    city: '',
+    province: 'Atlantis',
+    postalCode: '12',
+  })
+  assert.equal(badAddress.status, 422)
+  assert.ok(badAddress.data.errors.fullName)
+  assert.ok(badAddress.data.errors.phone)
+  assert.ok(badAddress.data.errors.province)
+  assert.ok(badAddress.data.errors.postalCode)
+
+  const deleted = await owner.delete('/api/profile/address')
+  assert.equal(deleted.status, 200)
+  assert.equal(deleted.data.address.complete, false)
+  assert.equal(deleted.data.address.fullName, '')
+  assert.equal(deleted.data.address.postalCode, '')
+  assert.equal((await owner.get('/api/profile')).data.address.complete, false)
+  assert.equal((await owner.delete('/api/profile/address')).status, 200)
+  // Ukuran tetap tersimpan setelah alamat dihapus.
+  assert.equal((await owner.get('/api/profile')).data.sizes.updatedAt !== null, true)
+})
+
+test('wishlist hadiah: aktif, rotasi token, nonaktif, sanitasi item, dan halaman publik', async () => {
+  const owner = await registerClient('Bima Hadiah', 'bima.hadiah@example.com')
+  const guest = makeClient()
+
+  assert.equal((await guest.get('/api/gift-wishlist')).status, 401)
+  assert.equal((await guest.put('/api/gift-wishlist', { enabled: true, items: [] })).status, 401)
+  assert.equal((await admin.get('/api/gift-wishlist')).status, 403)
+  assert.equal((await admin.put('/api/gift-wishlist', { enabled: true, items: [] })).status, 403)
+
+  const empty = await owner.get('/api/gift-wishlist')
+  assert.equal(empty.status, 200)
+  assert.deepEqual(empty.data.gift, {
+    enabled: false,
+    token: null,
+    displayName: '',
+    note: '',
+    items: [],
+    updatedAt: null,
+  })
+
+  const products = (await owner.get('/api/products')).data.products
+  const firstId = products[0].id
+  const secondId = products[1].id
+
+  // Produk draft tidak boleh ikut tampil di wishlist hadiah.
+  const draft = await admin.post(
+    '/api/admin/products',
+    productPayload({ name: 'Draft Hadiah Uji', status: 'draft' }),
+  )
+  assert.equal(draft.status, 201)
+  const draftId = draft.data.product.id
+
+  try {
+    const saved = await owner.put('/api/gift-wishlist', {
+      enabled: true,
+      items: [firstId, secondId, draftId, 'tidak-ada', firstId, '../etc', 123, secondId],
+      displayName: '  Untuk Bima  ',
+      note: '  Ulang tahun Bima bulan depan  ',
+    })
+    assert.equal(saved.status, 200)
+    const gift = saved.data.gift
+    assert.equal(gift.enabled, true)
+    assert.match(gift.token, /^[A-Za-z0-9_-]{16,64}$/)
+    assert.equal(gift.displayName, 'Untuk Bima')
+    assert.equal(gift.note, 'Ulang tahun Bima bulan depan')
+    assert.deepEqual(gift.items, [firstId, secondId])
+    assert.ok(gift.updatedAt)
+    const token1 = gift.token
+
+    // Halaman publik: read-only, hanya produk aktif, tanpa email pemilik.
+    const publicGift = await guest.get(`/api/gift-wishlists/${token1}`)
+    assert.equal(publicGift.status, 200)
+    assert.equal(publicGift.data.gift.displayName, 'Untuk Bima')
+    assert.equal(publicGift.data.gift.note, 'Ulang tahun Bima bulan depan')
+    assert.deepEqual(
+      publicGift.data.gift.items.map((item) => item.id),
+      [firstId, secondId],
+    )
+    assert.ok(publicGift.data.gift.items.every((item) => Array.isArray(item.images) && item.price > 0))
+    assert.equal('owner' in publicGift.data.gift, false)
+    assert.equal('email' in publicGift.data.gift, false)
+    assert.equal('userId' in publicGift.data.gift, false)
+    const publicJson = JSON.stringify(publicGift.data)
+    assert.ok(!publicJson.includes('bima.hadiah@example.com'))
+    assert.ok(!publicJson.includes(draftId))
+
+    // Perbarui daftar tanpa regenerate → token tetap; nama kosong memakai nama depan akun.
+    const updated = await owner.put('/api/gift-wishlist', {
+      enabled: true,
+      items: [secondId],
+      displayName: '',
+      note: '',
+    })
+    assert.equal(updated.status, 200)
+    assert.equal(updated.data.gift.token, token1)
+    assert.equal(updated.data.gift.displayName, 'Bima')
+    assert.deepEqual(updated.data.gift.items, [secondId])
+    const updatedPublic = await guest.get(`/api/gift-wishlists/${token1}`)
+    assert.equal(updatedPublic.data.gift.displayName, 'Bima')
+    assert.deepEqual(
+      updatedPublic.data.gift.items.map((item) => item.id),
+      [secondId],
+    )
+
+    // Buat ulang tautan → token lama langsung 404.
+    const rotated = await owner.put('/api/gift-wishlist', {
+      enabled: true,
+      items: [secondId],
+      displayName: 'Bima',
+      note: 'Hanya satu',
+      regenerate: true,
+    })
+    assert.equal(rotated.status, 200)
+    const token2 = rotated.data.gift.token
+    assert.match(token2, /^[A-Za-z0-9_-]{16,64}$/)
+    assert.notEqual(token2, token1)
+    assert.equal((await guest.get(`/api/gift-wishlists/${token1}`)).status, 404)
+    const rotatedPublic = await guest.get(`/api/gift-wishlists/${token2}`)
+    assert.equal(rotatedPublic.status, 200)
+    assert.equal(rotatedPublic.data.gift.note, 'Hanya satu')
+
+    // Nonaktifkan → token null & tautan publik 404; daftar item tersimpan.
+    const disabled = await owner.put('/api/gift-wishlist', {
+      enabled: false,
+      items: [secondId],
+      displayName: 'Bima',
+      note: 'Hanya satu',
+    })
+    assert.equal(disabled.status, 200)
+    assert.equal(disabled.data.gift.enabled, false)
+    assert.equal(disabled.data.gift.token, null)
+    assert.deepEqual(disabled.data.gift.items, [secondId])
+    assert.equal((await guest.get(`/api/gift-wishlists/${token2}`)).status, 404)
+
+    // Aktifkan kembali → token baru yang berbeda dari sebelumnya.
+    const reenabled = await owner.put('/api/gift-wishlist', {
+      enabled: true,
+      items: [secondId],
+      displayName: 'Bima',
+    })
+    assert.equal(reenabled.status, 200)
+    const token3 = reenabled.data.gift.token
+    assert.match(token3, /^[A-Za-z0-9_-]{16,64}$/)
+    assert.notEqual(token3, token2)
+    assert.equal((await guest.get(`/api/gift-wishlists/${token3}`)).status, 200)
+
+    // Token tidak valid / tidak ada → 404.
+    assert.equal((await guest.get('/api/gift-wishlists/pendek')).status, 404)
+    assert.equal((await guest.get(`/api/gift-wishlists/${'a'.repeat(24)}`)).status, 404)
+    assert.equal((await guest.get('/api/gift-wishlists/..%2Fetc')).status, 404)
+
+    // Akun lain hanya melihat wishlist-nya sendiri.
+    const other = await registerClient('Eka Hadiah', 'eka.hadiah@example.com')
+    const otherGift = (await other.get('/api/gift-wishlist')).data.gift
+    assert.equal(otherGift.enabled, false)
+    assert.equal(otherGift.token, null)
+  } finally {
+    await admin.delete(`/api/admin/products/${draftId}`)
+  }
+})
+
+test('tautan lacak pesanan publik: aktif, rotasi, nonaktif, redaksi data, dan ringkasan admin', async () => {
+  const owner = await registerClient('Citra Lacak', 'citra.lacak@example.com')
+  const guest = makeClient()
+
+  const products = (await guest.get('/api/products')).data.products
+  const product = [...products].sort((a, b) => b.stock - a.stock)[0]
+  const beforeStock = product.stock
+  const placed = await owner.post(
+    '/api/orders',
+    orderPayload([{ productId: product.id, color: product.colors[0].name, qty: 1 }]),
+  )
+  assert.equal(placed.status, 201)
+  const order = placed.data.order
+  assert.deepEqual(order.share, { enabled: false, token: null })
+
+  const mine = (await owner.get('/api/orders')).data.orders.find((item) => item.id === order.id)
+  assert.deepEqual(mine.share, { enabled: false, token: null })
+
+  // Token palsu / tidak valid → 404.
+  assert.equal((await guest.get(`/api/track/${'c'.repeat(24)}`)).status, 404)
+  assert.equal((await guest.get('/api/track/pendek')).status, 404)
+  assert.equal((await guest.get('/api/track/..%2Fetc')).status, 404)
+
+  // Hanya pemilik pesanan (role user) yang boleh mengatur tautan.
+  assert.equal((await guest.put(`/api/orders/${order.id}/share`, { enabled: true })).status, 401)
+  assert.equal((await admin.put(`/api/orders/${order.id}/share`, { enabled: true })).status, 403)
+  const other = await registerClient('Farhan Lain', 'farhan.lain@example.com')
+  assert.equal((await other.put(`/api/orders/${order.id}/share`, { enabled: true })).status, 404)
+  assert.equal((await owner.put('/api/orders/KN-000000-000000/share', { enabled: true })).status, 404)
+
+  // Aktifkan tautan lacak.
+  const enabled = await owner.put(`/api/orders/${order.id}/share`, { enabled: true })
+  assert.equal(enabled.status, 200)
+  assert.equal(enabled.data.order.share.enabled, true)
+  const token1 = enabled.data.order.share.token
+  assert.match(token1, /^[A-Za-z0-9_-]{24}$/)
+  assert.ok(!token1.includes(order.id))
+
+  // Serialisasi user memuat share; serialisasi admin tidak.
+  const mineAfter = (await owner.get('/api/orders')).data.orders.find((item) => item.id === order.id)
+  assert.deepEqual(mineAfter.share, { enabled: true, token: token1 })
+  const adminList = (await admin.get('/api/admin/orders')).data.orders
+  const adminOrder = adminList.find((item) => item.id === order.id)
+  assert.ok(adminOrder)
+  assert.equal('share' in adminOrder, false)
+  assert.equal('share_token' in adminOrder, false)
+  assert.equal(JSON.stringify(adminOrder).includes(token1), false)
+  const adminDetail = await admin.get(`/api/admin/orders/${order.id}`)
+  assert.equal(adminDetail.status, 200)
+  assert.equal('share' in adminDetail.data.order, false)
+  assert.equal(JSON.stringify(adminDetail.data.order).includes(token1), false)
+
+  // Halaman publik: hanya status & timeline, tanpa data pribadi/harga.
+  const tracked = await guest.get(`/api/track/${token1}`)
+  assert.equal(tracked.status, 200)
+  const tracking = tracked.data.tracking
+  assert.deepEqual(Object.keys(tracking).sort(), [
+    'courier',
+    'createdAt',
+    'estimatedDelivery',
+    'orderNumber',
+    'status',
+    'statusLabel',
+    'timeline',
+    'updatedAt',
+  ])
+  assert.equal(tracking.orderNumber, order.id)
+  assert.equal(tracking.status, 'processing')
+  assert.equal(tracking.statusLabel, 'Diproses')
+  assert.equal(tracking.estimatedDelivery, order.estimatedDelivery)
+  assert.deepEqual(tracking.courier, { label: order.shippingLabel, eta: order.shippingEta })
+  assert.ok(tracking.createdAt)
+  assert.ok(tracking.updatedAt)
+  assert.equal(tracking.timeline.length, 1)
+  assert.deepEqual(Object.keys(tracking.timeline[0]).sort(), [
+    'createdAt',
+    'label',
+    'note',
+    'status',
+  ])
+  assert.equal(tracking.timeline[0].status, 'processing')
+  assert.equal(tracking.timeline[0].label, 'Diproses')
+  assert.ok(tracking.timeline[0].note.length > 0)
+  for (const forbidden of [
+    'customer',
+    'items',
+    'subtotal',
+    'total',
+    'shippingCost',
+    'paymentId',
+    'paymentLabel',
+    'email',
+    'phone',
+    'address',
+    'userId',
+    'account',
+  ]) {
+    assert.equal(forbidden in tracking, false, `field ${forbidden} tidak boleh bocor`)
+  }
+  const trackedJson = JSON.stringify(tracked.data)
+  assert.ok(!/rani@kana\.id|Rani Kusuma|Senopati|0812-3456-7890/i.test(trackedJson))
+
+  // Status & timeline mengikuti pemrosesan admin.
+  const packed = await admin.patch(`/api/admin/orders/${order.id}/status`, { status: 'packed' })
+  assert.equal(packed.status, 200)
+  let live = (await guest.get(`/api/track/${token1}`)).data.tracking
+  assert.equal(live.status, 'packed')
+  assert.equal(live.statusLabel, 'Dikemas')
+  assert.equal(live.timeline.length, 2)
+  assert.equal(live.timeline.at(-1).status, 'packed')
+  assert.equal(live.timeline.at(-1).label, 'Dikemas')
+
+  const cancelled = await admin.patch(`/api/admin/orders/${order.id}/status`, {
+    status: 'cancelled',
+    note: 'Dibatalkan untuk uji tautan',
+  })
+  assert.equal(cancelled.status, 200)
+  live = (await guest.get(`/api/track/${token1}`)).data.tracking
+  assert.equal(live.status, 'cancelled')
+  assert.equal(live.statusLabel, 'Dibatalkan')
+  assert.equal(live.timeline.length, 3)
+  assert.equal(live.timeline.at(-1).note, 'Dibatalkan untuk uji tautan')
+  assert.equal(
+    (await guest.get('/api/products')).data.products.find((item) => item.id === product.id).stock,
+    beforeStock,
+  )
+
+  // Aktifkan lagi tanpa regenerate → token sama.
+  const same = await owner.put(`/api/orders/${order.id}/share`, { enabled: true })
+  assert.equal(same.status, 200)
+  assert.equal(same.data.order.share.token, token1)
+
+  // Buat ulang token → tautan lama 404, tautan baru memuat status terbaru.
+  const rotated = await owner.put(`/api/orders/${order.id}/share`, {
+    enabled: true,
+    regenerate: true,
+  })
+  assert.equal(rotated.status, 200)
+  const token2 = rotated.data.order.share.token
+  assert.match(token2, /^[A-Za-z0-9_-]{24}$/)
+  assert.notEqual(token2, token1)
+  assert.equal((await guest.get(`/api/track/${token1}`)).status, 404)
+  const rotatedTrack = await guest.get(`/api/track/${token2}`)
+  assert.equal(rotatedTrack.status, 200)
+  assert.equal(rotatedTrack.data.tracking.status, 'cancelled')
+  assert.equal(rotatedTrack.data.tracking.timeline.length, 3)
+
+  // Nonaktifkan → token null & tautan publik 404.
+  const disabled = await owner.put(`/api/orders/${order.id}/share`, { enabled: false })
+  assert.equal(disabled.status, 200)
+  assert.deepEqual(disabled.data.order.share, { enabled: false, token: null })
+  assert.equal((await guest.get(`/api/track/${token2}`)).status, 404)
+  const mineDisabled = (await owner.get('/api/orders')).data.orders.find(
+    (item) => item.id === order.id,
+  )
+  assert.deepEqual(mineDisabled.share, { enabled: false, token: null })
+
+  // Ringkasan pesanan admin konsisten dengan daftar pesanan.
+  const allOrders = (await admin.get('/api/admin/orders')).data
+  assert.equal(allOrders.summary.total, allOrders.orders.length)
+  const statusSum = ['processing', 'packed', 'shipped', 'completed', 'cancelled'].reduce(
+    (sum, key) => sum + allOrders.summary[key],
+    0,
+  )
+  assert.equal(statusSum, allOrders.summary.total)
+  assert.ok(allOrders.orders.every((item) => !('share' in item)))
 })
