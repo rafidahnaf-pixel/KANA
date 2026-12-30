@@ -69,10 +69,41 @@ export function getOrderStatusMeta(status) {
   )
 }
 
-export function formatOrderDateTime(value) {
+const ID_MONTHS = {
+  Januari: 1,
+  Februari: 2,
+  Maret: 3,
+  April: 4,
+  Mei: 5,
+  Juni: 6,
+  Juli: 7,
+  Agustus: 8,
+  September: 9,
+  Oktober: 10,
+  November: 11,
+  Desember: 12,
+}
+
+/** Mengubah tanggal panjang berformat Indonesia ("Senin, 5 Januari 2027") ke locale lain. */
+export function localizeLongDate(value, locale = 'id-ID') {
+  if (!value || locale === 'id-ID') return value || ''
+  const match = /^\w+,?\s+(\d{1,2})\s+(\w+)\s+(\d{4})$/.exec(String(value).trim())
+  if (!match || !ID_MONTHS[match[2]]) return value
+  const date = new Date(Date.UTC(Number(match[3]), ID_MONTHS[match[2]] - 1, Number(match[1])))
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
+}
+
+export function formatOrderDateTime(value, locale = 'id-ID') {
   const date = value instanceof Date ? value : new Date(value)
-  if (Number.isNaN(date.getTime())) return 'Waktu tidak tersedia'
-  return new Intl.DateTimeFormat('id-ID', {
+  if (Number.isNaN(date.getTime())) return locale === 'id-ID' ? 'Waktu tidak tersedia' : 'Time unavailable'
+  return new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

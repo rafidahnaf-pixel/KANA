@@ -10,8 +10,39 @@ import {
   normalizeProductInput,
   sanitizeProduct,
 } from '../src/data/catalog.js'
-import { FREE_SHIPPING_THRESHOLD, MAX_QTY_PER_ITEM } from '../src/data/products.js'
-import { PAYMENT_METHODS, PROVINCES, SHIPPING_OPTIONS } from '../src/data/content.js'
+import { MAX_QTY_PER_ITEM } from '../src/data/products.js'
+import { PROVINCES } from '../src/data/content.js'
+import {
+  DEFAULT_COURIER_ID,
+  calculateShipping,
+  getAvailableShippingOptions,
+  getCourier,
+  getPaymentMethod,
+  getShippingOption,
+  getZoneForProvince,
+  isCodEligible,
+} from '../src/data/shipping.js'
+import { evaluatePromo, normalizePromoCode, promoLabel } from '../src/data/promos.js'
+import { getDefaultSize, getProductSizeConfig, isSizeValid } from '../src/data/variants.js'
+import { cartWeightGrams } from '../src/data/facets.js'
+import {
+  MAX_REVIEW_PHOTOS,
+  buildAdminReport,
+  deleteReview,
+  generatePaymentCode,
+  generateTrackingNumber,
+  hasPurchasedProduct,
+  listOutboxForUser,
+  listReviewableProductIds,
+  listReviewsForProduct,
+  normalizeTrackingNumber,
+  queueOrderCreatedMessages,
+  queuePaymentPaidMessages,
+  queueStatusMessages,
+  recalculateProductRating,
+  upsertReview,
+  validateReviewInput,
+} from './commerce.js'
 import {
   clearSessionCookie,
   createSessionToken,
@@ -33,7 +64,9 @@ import {
   attachWatcherCounts,
   clearAddress,
   countUnreadNotifications,
+  createNotification,
   findPublicPassport,
+  formatRupiah,
   generateOrderShareToken,
   getPublicGift,
   getPublicTracking,
@@ -79,7 +112,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const USER_ID_PATTERN = /^[a-z0-9-]+$/
 
-const SHIPPING_DAYS = { reguler: 4, ekspres: 2, prioritas: 1 }
 const SESSION_SECURE =
   process.env.KANA_COOKIE_SECURE === '1' || process.env.KANA_COOKIE_SECURE === 'true'
 
@@ -258,6 +290,7 @@ function parseOrderLines(rawItems) {
     const item = raw && typeof raw === 'object' ? raw : {}
     const productId = cleanText(item.productId, 100)
     const color = cleanText(item.color, 80)
+    const size = cleanText(item.size, 30)
     const qty = Number(item.qty)
     if (!productId || !color) {
       fail(422, 'Ada item tas yang tidak lengkap. Muat ulang halaman lalu coba lagi.')
@@ -265,7 +298,7 @@ function parseOrderLines(rawItems) {
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY_PER_ITEM) {
       fail(422, `Jumlah setiap produk harus 1–${MAX_QTY_PER_ITEM} unit.`)
     }
-    return { productId, color, qty }
+    return { productId, color, size, qty }
   })
 }
 
@@ -370,6 +403,8 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
       strictTransportSecurity: process.env.KANA_HSTS === '1' ? undefined : false,
     }),
   )
+  // Ulasan pembeli dapat menyertakan hingga 3 foto (dikompresi di peramban) sebagai data URL.
+  app.use('/api/reviews', express.json({ limit: '3mb' }))
   app.use(express.json({ limit: '256kb' }))
 
   // Semua respons API bersifat dinamis dan tidak boleh di-cache peramban/proksi.
@@ -590,21 +625,31 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
   app.post('/api/orders', requireRole('user'), (req, res) => {
     const body = bodyObject(req)
     const customer = validateCustomer(body.customer)
-    const shippingId = cleanText(body.shippingId, 40)
+    const shippingId = cleanText(body.shippingId, 40) || 'reguler'
+    const courierId = cleanText(body.courier, 40) || DEFAULT_COURIER_ID
     const paymentId = cleanText(body.paymentId, 40)
-    const shippingOption = SHIPPING_OPTIONS.find((option) => option.id === shippingId)
+    const shippingOption = getShippingOption(shippingId)
     if (!shippingOption) fail(422, 'Pilih metode pengiriman yang tersedia.')
-    const payment = PAYMENT_METHODS.find((method) => method.id === paymentId)
+    const courier = getCourier(courierId)
+    if (!courier) fail(422, 'Pilih kurir pengiriman yang tersedia.')
+    const zone = getZoneForProvince(customer.province)
+    if (!zone) fail(422, 'Provinsi tujuan belum didukung kalkulator ongkos kirim.')
+    if (shippingOption.zones && !shippingOption.zones.includes(zone.id)) {
+      fail(
+        422,
+        `${shippingOption.label} hanya tersedia untuk area Jabodetabek. Pilih layanan lain untuk tujuan ${zone.label}.`,
+        { code: 'SHIPPING_UNAVAILABLE' },
+      )
+    }
+    const payment = getPaymentMethod(paymentId)
     if (!payment) fail(422, 'Pilih metode pembayaran yang tersedia.')
+    const promoRaw = normalizePromoCode(body.promoCode)
+    if (promoRaw.length > 30) fail(422, 'Kode promo terlalu panjang.')
     const isGift = Boolean(body.isGift)
     const giftNote = isGift ? cleanText(body.giftNote, 160) : ''
     const rawLines = parseOrderLines(body.items)
     const now = new Date()
     const createdAt = now.toISOString()
-    const estimatedDelivery = addBusinessDaysInJakarta(
-      now,
-      SHIPPING_DAYS[shippingOption.id] || 3,
-    )
 
     const order = runInTransaction(db, () => {
       const products = new Map()
@@ -623,12 +668,27 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         if (!product.colors.some((color) => color.name === line.color)) {
           fail(409, `Pilihan warna untuk ${product.name} sudah tidak tersedia. Perbarui tas Anda.`)
         }
+        const sizeConfig = getProductSizeConfig(product)
+        let size = line.size
+        if (sizeConfig.options.length > 0) {
+          if (!size) size = getDefaultSize(product)
+          if (!isSizeValid(product, size)) {
+            fail(
+              409,
+              `Pilihan ukuran untuk ${product.name} tidak tersedia. Pilih ${sizeConfig.label.toLowerCase()} yang tersedia di halaman produk.`,
+              { code: 'INVALID_SIZE', productId: product.id },
+            )
+          }
+        } else if (size) {
+          size = ''
+        }
         requested.set(product.id, (requested.get(product.id) || 0) + line.qty)
         items.push({
           id: product.id,
           name: product.name,
           category: product.category,
           color: line.color,
+          size,
           qty: line.qty,
           price: product.price,
           image: product.images[0],
@@ -649,17 +709,61 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
       })
 
       const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0)
-      const shippingCost = shippingOption.cost(subtotal, FREE_SHIPPING_THRESHOLD)
-      const total = subtotal + shippingCost
+      const weightGrams = cartWeightGrams(
+        [...requested.entries()].map(([productId, qty]) => ({ product: products.get(productId), qty })),
+      )
+      const shippingCalc = calculateShipping({
+        subtotal,
+        province: customer.province,
+        weightGrams,
+        shippingId: shippingOption.id,
+        courierId: courier.id,
+      })
+      if (!shippingCalc.ok) {
+        fail(422, shippingCalc.error || 'Ongkos kirim belum dapat dihitung.', { code: 'SHIPPING_UNAVAILABLE' })
+      }
+      const shippingCost = shippingCalc.cost
+
+      // Promo selalu dinilai ulang di server terhadap subtotal & ongkir resmi.
+      let promo = null
+      let discount = 0
+      let shippingDiscount = 0
+      if (promoRaw) {
+        const evaluation = evaluatePromo({ code: promoRaw, subtotal, shippingCost, now })
+        if (!evaluation.ok) {
+          fail(422, evaluation.error || 'Kode promo tidak dapat digunakan.', {
+            code: 'PROMO_INVALID',
+            field: 'promoCode',
+          })
+        }
+        promo = evaluation.promo
+        discount = evaluation.discount
+        shippingDiscount = evaluation.shippingDiscount
+      }
+
+      const total = Math.max(0, subtotal - discount + shippingCost - shippingDiscount)
+      if (payment.cod && !isCodEligible(total)) {
+        fail(
+          422,
+          'Bayar di Tempat (COD) hanya tersedia untuk total pesanan hingga Rp5.000.000. Pilih metode pembayaran lain.',
+          { code: 'COD_UNAVAILABLE', field: 'paymentId' },
+        )
+      }
+
       const itemCount = items.reduce((sum, item) => sum + item.qty, 0)
       const id = generateOrderId(db, now)
+      const paymentCode = generatePaymentCode(db, payment.id, id)
+      const paymentStatus = payment.cod ? 'cod' : 'pending'
+      const estimatedDelivery = addBusinessDaysInJakarta(now, shippingCalc.days)
 
       db.prepare(
         `INSERT INTO orders (
            id, user_id, status, customer_json, items_json, subtotal, shipping_cost, total,
            item_count, shipping_id, shipping_label, shipping_eta, payment_id, payment_label,
-           is_gift, gift_note, estimated_delivery, created_at, updated_at
-         ) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           is_gift, gift_note, estimated_delivery, created_at, updated_at,
+           promo_code, promo_label, discount, shipping_discount, payment_status, payment_code,
+           courier, courier_label, shipping_zone, weight_grams
+         ) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         req.user.id,
@@ -671,7 +775,7 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         itemCount,
         shippingOption.id,
         shippingOption.label,
-        shippingOption.eta,
+        shippingCalc.eta,
         payment.id,
         payment.label,
         isGift ? 1 : 0,
@@ -679,6 +783,16 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         estimatedDelivery,
         createdAt,
         createdAt,
+        promo?.code || '',
+        promo ? promoLabel(promo) : '',
+        discount,
+        shippingDiscount,
+        paymentStatus,
+        paymentCode,
+        courier.id,
+        courier.label,
+        zone.id,
+        weightGrams,
       )
 
       insertEvent(db, id, {
@@ -709,7 +823,15 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         })
       }
 
-      return getOrderRow(db, id)
+      const created = getOrderRow(db, id)
+      // Notifikasi Email & WhatsApp (simulasi, tercatat di kotak keluar akun pembeli).
+      queueOrderCreatedMessages(db, {
+        userId: req.user.id,
+        customer,
+        orderRow: created,
+        createdAt,
+      })
+      return created
     })
 
     res.status(201).json({ order: serializeOrder(db, order, { includeShare: true }) })
@@ -785,7 +907,15 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         count: voided,
         createdAt: updatedAt,
       })
-      return getOrderRow(db, orderId)
+      const cancelledRow = getOrderRow(db, orderId)
+      queueStatusMessages(db, {
+        userId: req.user.id,
+        orderRow: cancelledRow,
+        status: 'cancelled',
+        note: 'Dibatalkan oleh pembeli.',
+        createdAt: updatedAt,
+      })
+      return cancelledRow
     })
 
     res.json({ order: serializeOrder(db, updated, { includeShare: true }) })
@@ -839,14 +969,37 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
 
       if (target === 'cancelled') restockOrder(db, row)
       const updatedAt = new Date().toISOString()
-      db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(
-        target,
-        updatedAt,
-        orderId,
-      )
+
+      // Nomor resi dibuat otomatis saat pesanan dikirim; Admin boleh menimpa dengan resi kurir nyata.
+      let trackingNumber = row.tracking_number || ''
+      if (target === 'shipped') {
+        const provided = cleanText(body.trackingNumber, 40)
+        if (provided) {
+          trackingNumber = normalizeTrackingNumber(provided)
+          if (!trackingNumber) {
+            fail(422, 'Nomor resi hanya boleh berisi huruf, angka, dan tanda hubung (6–30 karakter).')
+          }
+        } else if (!trackingNumber) {
+          trackingNumber = generateTrackingNumber(db, row.courier || 'jne', orderId)
+        }
+        db.prepare(
+          `UPDATE orders SET status = ?, updated_at = ?, tracking_number = ?, shipped_at = COALESCE(shipped_at, ?) WHERE id = ?`,
+        ).run(target, updatedAt, trackingNumber, updatedAt, orderId)
+      } else {
+        db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(
+          target,
+          updatedAt,
+          orderId,
+        )
+      }
+
+      const defaultNote =
+        target === 'shipped'
+          ? `${DEFAULT_STATUS_NOTES.shipped} Nomor resi: ${trackingNumber}.`
+          : DEFAULT_STATUS_NOTES[target]
       insertEvent(db, orderId, {
         status: target,
-        note: note || DEFAULT_STATUS_NOTES[target],
+        note: note || defaultNote,
         actorId: req.user.id,
         actorName: req.user.name,
         actorRole: 'admin',
@@ -861,14 +1014,166 @@ export function createApp({ db, distDir = path.join(HERE, '..', 'dist') } = {}) 
         userId: row.user_id,
         orderId,
         status: target,
-        note,
+        note: note || defaultNote,
         voidedPassports: voided,
+        createdAt: updatedAt,
+      })
+
+      // Email & WhatsApp simulasi mengikuti perubahan status.
+      const refreshedRow = getOrderRow(db, orderId)
+      queueStatusMessages(db, {
+        userId: row.user_id,
+        orderRow: refreshedRow,
+        status: target,
+        note,
         createdAt: updatedAt,
       })
       return getAdminOrder(db, orderId)
     })
 
     res.json({ order: updated })
+  })
+
+  // Konfirmasi pembayaran (simulasi): Admin menandai pesanan sudah dibayar / belum dibayar.
+  app.patch('/api/admin/orders/:id/payment', requireRole('admin'), (req, res) => {
+    const orderId = String(req.params.id || '')
+    const body = bodyObject(req)
+    const paid = Boolean(body.paid)
+    const updated = runInTransaction(db, () => {
+      const row = getOrderRow(db, orderId)
+      if (!row) fail(404, 'Pesanan tidak ditemukan.')
+      if (row.payment_id === 'cod') {
+        fail(409, 'Pesanan COD dibayar tunai saat paket diterima, bukan melalui konfirmasi pembayaran.')
+      }
+      if (row.status === 'cancelled' && paid) {
+        fail(409, 'Pesanan yang dibatalkan tidak dapat ditandai sudah dibayar.')
+      }
+      if (Boolean(row.payment_status === 'paid') === paid) {
+        fail(409, paid ? 'Pembayaran pesanan ini sudah lunas.' : 'Pembayaran pesanan ini belum ditandai lunas.')
+      }
+      const updatedAt = new Date().toISOString()
+      db.prepare('UPDATE orders SET payment_status = ?, paid_at = ?, updated_at = ? WHERE id = ?').run(
+        paid ? 'paid' : 'pending',
+        paid ? updatedAt : null,
+        updatedAt,
+        orderId,
+      )
+      insertEvent(db, orderId, {
+        status: row.status,
+        note: paid
+          ? `Pembayaran ${row.payment_label} dikonfirmasi lunas (simulasi).`
+          : 'Status pembayaran dikembalikan ke menunggu pembayaran.',
+        actorId: req.user.id,
+        actorName: req.user.name,
+        actorRole: 'admin',
+        createdAt: updatedAt,
+      })
+      if (paid) {
+        createNotification(db, {
+          userId: row.user_id,
+          kind: 'order_status',
+          title: `Pembayaran pesanan ${orderId} diterima`,
+          message: `Pembayaran sebesar ${formatRupiah(row.total)} via ${row.payment_label} telah dikonfirmasi. Pesanan segera dikemas.`,
+          link: '/akun?bagian=pesanan',
+          meta: { orderId, status: row.status, paymentStatus: 'paid' },
+          createdAt: updatedAt,
+        })
+        queuePaymentPaidMessages(db, {
+          userId: row.user_id,
+          orderRow: getOrderRow(db, orderId),
+          createdAt: updatedAt,
+        })
+      }
+      return getAdminOrder(db, orderId)
+    })
+    res.json({ order: updated })
+  })
+
+  /* ── Laporan penjualan Admin ─────────────────────────────── */
+  app.get('/api/admin/reports', requireRole('admin'), (req, res) => {
+    const days = Number.parseInt(req.query.days, 10)
+    res.json(buildAdminReport(db, { days }))
+  })
+
+  /* ── Ulasan pembeli ──────────────────────────────────────── */
+  app.get('/api/products/:id/reviews', (req, res) => {
+    const productId = cleanText(req.params.id, 100)
+    const product = getProduct(db, productId)
+    if (!product || product.status !== 'active') {
+      fail(404, 'Produk tidak ditemukan di katalog.')
+    }
+    const payload = listReviewsForProduct(db, productId, req.user?.id || null)
+    const signedInUser = req.user?.role === 'user'
+    res.json({
+      ...payload,
+      canReview: signedInUser,
+      hasPurchased: signedInUser ? hasPurchasedProduct(db, req.user.id, productId) : false,
+      reviewedProductIds: signedInUser ? [...listReviewableProductIds(db, req.user.id)] : [],
+    })
+  })
+
+  app.post('/api/reviews', requireRole('user'), (req, res) => {
+    const body = bodyObject(req)
+    const productId = cleanText(body.productId, 100)
+    const product = getProduct(db, productId)
+    if (!product || product.status !== 'active') {
+      fail(404, 'Produk tidak ditemukan di katalog.')
+    }
+    const { errors, value } = validateReviewInput(body)
+    if (Object.keys(errors).length > 0) {
+      fail(422, 'Periksa kembali ulasan Anda.', { errors })
+    }
+    if (Array.isArray(body.photos) && body.photos.length > MAX_REVIEW_PHOTOS) {
+      fail(422, 'Terlalu banyak foto ulasan.', { errors: { photos: `Maksimal ${MAX_REVIEW_PHOTOS} foto.` } })
+    }
+    const verified = hasPurchasedProduct(db, req.user.id, productId)
+    const saved = runInTransaction(db, () => {
+      const result = upsertReview(db, {
+        productId,
+        userId: req.user.id,
+        input: value,
+        verified,
+      })
+      recalculateProductRating(db, productId)
+      return result
+    })
+    const payload = listReviewsForProduct(db, productId, req.user.id)
+    const updatedProduct = getProduct(db, productId)
+    res.status(saved.created ? 201 : 200).json({
+      ...payload,
+      reviewId: saved.id,
+      created: saved.created,
+      verified,
+      product: updatedProduct,
+      canReview: true,
+      hasPurchased: verified,
+      reviewedProductIds: [...listReviewableProductIds(db, req.user.id)],
+    })
+  })
+
+  app.delete('/api/reviews/:productId', requireRole('user'), (req, res) => {
+    const productId = cleanText(req.params.productId, 100)
+    const product = getProduct(db, productId)
+    if (!product) fail(404, 'Produk tidak ditemukan di katalog.')
+    const removed = runInTransaction(db, () => {
+      const deleted = deleteReview(db, productId, req.user.id)
+      if (deleted) recalculateProductRating(db, productId)
+      return deleted
+    })
+    if (!removed) fail(404, 'Anda belum menulis ulasan untuk produk ini.')
+    res.json({
+      ...listReviewsForProduct(db, productId, req.user.id),
+      deleted: true,
+      product: getProduct(db, productId),
+      canReview: true,
+      hasPurchased: hasPurchasedProduct(db, req.user.id, productId),
+      reviewedProductIds: [...listReviewableProductIds(db, req.user.id)],
+    })
+  })
+
+  /* ── Kotak keluar Email & WhatsApp (simulasi) ────────────── */
+  app.get('/api/outbox', requireAuth, (req, res) => {
+    res.json({ messages: listOutboxForUser(db, req.user.id, 40), simulated: true })
   })
 
   /* ── Notifikasi in-app ───────────────────────────────────── */

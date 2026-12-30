@@ -23,6 +23,7 @@ import { CATEGORIES, FREE_SHIPPING_THRESHOLD, getCategoryLabel, MAX_QTY_PER_ITEM
 import { LOW_STOCK_THRESHOLD } from '../data/catalog'
 import { useAuth } from '../context/AuthContext'
 import { useCatalog } from '../context/CatalogContext'
+import { useI18n } from '../context/I18nContext'
 
 function getInitials(name) {
   return String(name || '')
@@ -36,6 +37,7 @@ function getInitials(name) {
 export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, onCheckout }) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
+  const { t, isEn } = useI18n()
   const count = items.reduce((sum, item) => sum + item.qty, 0)
   const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal)
   const progress = Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100))
@@ -54,15 +56,15 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
         <header className="drawer__head">
           <div className="drawer__title-wrap">
             <h2 id="cart-title" className="drawer__title">
-              Tas Belanja
+              {t('Tas Belanja')}
             </h2>
-            <span className="drawer__count">{count} item</span>
+            <span className="drawer__count">{t('{n} item', { n: count })}</span>
           </div>
           <button
             type="button"
             className="overlay-close"
             onClick={onClose}
-            aria-label="Tutup tas belanja"
+            aria-label={t('Tutup tas belanja')}
             data-autofocus
           >
             <X size={21} strokeWidth={1.8} aria-hidden="true" />
@@ -74,13 +76,12 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
             <span className="drawer__empty-icon" aria-hidden="true">
               <ShoppingBag size={30} strokeWidth={1.3} />
             </span>
-            <h3>Tas Anda masih kosong</h3>
+            <h3>{t('Tas Anda masih kosong')}</h3>
             <p>
-              Mulai dari potongan yang paling dicintai, atau jelajahi seluruh koleksi untuk menemukan
-              sesuatu yang cocok.
+              {t('Mulai dari potongan yang paling dicintai, atau jelajahi seluruh koleksi untuk menemukan sesuatu yang cocok.')}
             </p>
             <a href="#/shop" className="btn btn--primary btn--lg" onClick={onClose}>
-              Mulai Belanja
+              {t('Mulai Belanja')}
               <ArrowUpRight size={18} strokeWidth={1.8} aria-hidden="true" />
             </a>
           </div>
@@ -90,11 +91,11 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
               <p className="cart-shipping__text">
                 {remaining > 0 ? (
                   <>
-                    Tambah <strong>{formatIDR(remaining)}</strong> lagi untuk gratis pengiriman.
+                    {t('Tambah')} <strong>{formatIDR(remaining)}</strong> {t('lagi untuk gratis pengiriman.')}
                   </>
                 ) : (
                   <>
-                    <strong>Selamat!</strong> Pesanan Anda mendapat gratis pengiriman Reguler.
+                    <strong>{t('Selamat!')}</strong> {t('Pesanan Anda mendapat gratis pengiriman Reguler.')}
                   </>
                 )}
               </p>
@@ -104,7 +105,7 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={progress}
-                aria-label="Progres menuju gratis pengiriman"
+                aria-label={t('Progres menuju gratis pengiriman')}
               >
                 <span className="cart-shipping__bar" style={{ width: `${progress}%` }} />
               </div>
@@ -114,22 +115,23 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
               <ul className="cart-list">
                 {items.map((item) => {
                   const { product, color, qty } = item
+                  const size = item.size || ''
                   const stock = Math.max(0, product.stock)
                   const limit = Math.min(MAX_QTY_PER_ITEM, Math.max(1, stock))
                   const lowStock = stock <= LOW_STOCK_THRESHOLD
                   const swatch = product.colors.find((option) => option.name === color)
                   return (
-                    <li className="cart-item" key={`${product.id}-${color}`}>
+                    <li className="cart-item" key={item.key || `${product.id}-${color}-${size}`}>
                       <a
                         href={`#/product/${product.slug}`}
                         className="cart-item__media"
                         onClick={onClose}
-                        aria-label={`Lihat ${product.name}`}
+                        aria-label={t('Lihat {name}', { name: product.name })}
                       >
                         <img src={product.images[0]} alt={product.name} loading="lazy" />
                       </a>
                       <div className="cart-item__info">
-                        <span className="cart-item__category">{getCategoryLabel(product.category)}</span>
+                        <span className="cart-item__category">{getCategoryLabel(product.category, isEn)}</span>
                         <a href={`#/product/${product.slug}`} className="cart-item__name" onClick={onClose}>
                           {product.name}
                         </a>
@@ -142,28 +144,34 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
                             />
                           ) : null}
                           {color}
+                          {size ? (
+                            <span className="cart-item__size">
+                              {' '}
+                              · {t('Ukuran')} {size}
+                            </span>
+                          ) : null}
                         </span>
 
                         <div className="cart-item__row">
                           <div
                             className="qty-stepper qty-stepper--sm"
                             role="group"
-                            aria-label={`Jumlah untuk ${product.name}`}
+                            aria-label={t('Jumlah untuk {name}', { name: product.name })}
                           >
                             <button
                               type="button"
-                              onClick={() => onUpdateQty(product.id, color, qty - 1)}
+                              onClick={() => onUpdateQty(product.id, color, size, qty - 1)}
                               disabled={qty <= 1}
-                              aria-label={`Kurangi jumlah ${product.name}`}
+                              aria-label={t('Kurangi jumlah {name}', { name: product.name })}
                             >
                               <Minus size={13} strokeWidth={2} aria-hidden="true" />
                             </button>
                             <span aria-live="polite">{qty}</span>
                             <button
                               type="button"
-                              onClick={() => onUpdateQty(product.id, color, qty + 1)}
+                              onClick={() => onUpdateQty(product.id, color, size, qty + 1)}
                               disabled={qty >= limit}
-                              aria-label={`Tambah jumlah ${product.name}`}
+                              aria-label={t('Tambah jumlah {name}', { name: product.name })}
                             >
                               <Plus size={13} strokeWidth={2} aria-hidden="true" />
                             </button>
@@ -173,15 +181,15 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
 
                         {lowStock ? (
                           <span className="cart-item__stock">
-                            {stock <= 0 ? 'Stok habis' : `Tersisa ${stock} unit — batas jumlah di tas`}
+                            {stock <= 0 ? t('Stok habis') : t('Tersisa {n} unit — batas jumlah di tas', { n: stock })}
                           </span>
                         ) : null}
                       </div>
                       <button
                         type="button"
                         className="cart-item__remove"
-                        onClick={() => onRemove(product.id, color)}
-                        aria-label={`Hapus ${product.name} dari tas`}
+                        onClick={() => onRemove(product.id, color, size)}
+                        aria-label={t('Hapus {name} dari tas', { name: product.name })}
                       >
                         <Trash2 size={16} strokeWidth={1.6} aria-hidden="true" />
                       </button>
@@ -193,19 +201,19 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
 
             <footer className="drawer__foot">
               <div className="cart-total-row">
-                <span>Subtotal</span>
+                <span>{t('Subtotal')}</span>
                 <strong>{formatIDR(subtotal)}</strong>
               </div>
               <p className="cart-total-note">
-                Harga sudah termasuk PPN. Ongkos kirim dihitung pada langkah checkout.
+                {t('Harga sudah termasuk PPN. Ongkos kirim dihitung pada langkah checkout.')}
               </p>
               <button type="button" className="btn btn--primary btn--lg drawer__cta" onClick={onCheckout}>
                 <Lock size={16} strokeWidth={1.8} aria-hidden="true" />
-                Lanjut ke Checkout
+                {t('Lanjut ke Checkout')}
                 <ArrowRight size={18} strokeWidth={1.8} aria-hidden="true" />
               </button>
               <button type="button" className="drawer__continue" onClick={onClose}>
-                Lanjut belanja
+                {t('Lanjut belanja')}
               </button>
             </footer>
           </>
@@ -218,6 +226,7 @@ export function CartDrawer({ items, subtotal, onClose, onUpdateQty, onRemove, on
 export function WishlistDrawer({ items, onClose, onRemove, onAddToCart }) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
+  const { t, isEn } = useI18n()
 
   return (
     <div className="overlay-root overlay-root--drawer">
@@ -233,15 +242,15 @@ export function WishlistDrawer({ items, onClose, onRemove, onAddToCart }) {
         <header className="drawer__head">
           <div className="drawer__title-wrap">
             <h2 id="wishlist-title" className="drawer__title">
-              Wishlist
+              {t('Wishlist')}
             </h2>
-            <span className="drawer__count">{items.length} item</span>
+            <span className="drawer__count">{t('{n} item', { n: items.length })}</span>
           </div>
           <button
             type="button"
             className="overlay-close"
             onClick={onClose}
-            aria-label="Tutup wishlist"
+            aria-label={t('Tutup wishlist')}
             data-autofocus
           >
             <X size={21} strokeWidth={1.8} aria-hidden="true" />
@@ -253,13 +262,12 @@ export function WishlistDrawer({ items, onClose, onRemove, onAddToCart }) {
             <span className="drawer__empty-icon" aria-hidden="true">
               <Heart size={30} strokeWidth={1.3} />
             </span>
-            <h3>Belum ada yang disimpan</h3>
+            <h3>{t('Belum ada yang disimpan')}</h3>
             <p>
-              Tekan ikon hati pada produk favorit Anda, dan temukan kembali di sini kapan pun Anda
-              siap.
+              {t('Tekan ikon hati pada produk favorit Anda, dan temukan kembali di sini kapan pun Anda siap.')}
             </p>
             <a href="#/shop" className="btn btn--primary btn--lg" onClick={onClose}>
-              Jelajahi Koleksi
+              {t('Jelajahi Koleksi')}
               <ArrowUpRight size={18} strokeWidth={1.8} aria-hidden="true" />
             </a>
           </div>
@@ -274,12 +282,12 @@ export function WishlistDrawer({ items, onClose, onRemove, onAddToCart }) {
                       href={`#/product/${product.slug}`}
                       className="cart-item__media"
                       onClick={onClose}
-                      aria-label={`Lihat ${product.name}`}
+                      aria-label={t('Lihat {name}', { name: product.name })}
                     >
                       <img src={product.images[0]} alt={product.name} loading="lazy" />
                     </a>
                     <div className="cart-item__info">
-                      <span className="cart-item__category">{getCategoryLabel(product.category)}</span>
+                      <span className="cart-item__category">{getCategoryLabel(product.category, isEn)}</span>
                       <a href={`#/product/${product.slug}`} className="cart-item__name" onClick={onClose}>
                         {product.name}
                       </a>
@@ -295,14 +303,14 @@ export function WishlistDrawer({ items, onClose, onRemove, onAddToCart }) {
                         ) : (
                           <ShoppingBag size={15} strokeWidth={1.7} aria-hidden="true" />
                         )}
-                        {soldOut ? 'Stok habis' : 'Tambah ke Tas'}
+                        {soldOut ? t('Stok habis') : t('Tambah ke Tas')}
                       </button>
                     </div>
                     <button
                       type="button"
                       className="cart-item__remove"
                       onClick={() => onRemove(product.id)}
-                      aria-label={`Hapus ${product.name} dari wishlist`}
+                      aria-label={t('Hapus {name} dari wishlist', { name: product.name })}
                     >
                       <X size={17} strokeWidth={1.8} aria-hidden="true" />
                     </button>
@@ -319,24 +327,24 @@ export function WishlistDrawer({ items, onClose, onRemove, onAddToCart }) {
 
 function MenuAccount({ onClose, onLogout }) {
   const { user } = useAuth()
+  const { t } = useI18n()
   const role = user?.role ?? 'guest'
 
   if (!user) {
     return (
       <div className="menu-account menu-account--guest">
-        <span className="eyebrow eyebrow--light">Akun</span>
+        <span className="eyebrow eyebrow--light">{t('Akun')}</span>
         <p className="menu-account__guest-text">
-          Masuk sebagai user untuk berbelanja, atau sebagai admin untuk mengelola katalog dan
-          memproses pesanan. Tamu hanya dapat melihat koleksi.
+          {t('Masuk sebagai user untuk berbelanja, atau sebagai admin untuk mengelola katalog dan memproses pesanan. Tamu hanya dapat melihat koleksi.')}
         </p>
         <div className="menu-account__guest-actions">
           <a href="#/masuk" className="btn btn--light" onClick={onClose}>
             <LogIn size={16} strokeWidth={1.8} aria-hidden="true" />
-            Masuk
+            {t('Masuk')}
           </a>
           <a href="#/daftar" className="btn btn--outline-light" onClick={onClose}>
             <UserPlus size={16} strokeWidth={1.8} aria-hidden="true" />
-            Daftar
+            {t('Daftar')}
           </a>
         </div>
       </div>
@@ -346,7 +354,7 @@ function MenuAccount({ onClose, onLogout }) {
   const isAdmin = role === 'admin'
   return (
     <div className="menu-account">
-      <span className="eyebrow eyebrow--light">{isAdmin ? 'Akun Admin' : 'Akun User'}</span>
+      <span className="eyebrow eyebrow--light">{isAdmin ? t('Akun Admin') : t('Akun User')}</span>
       <div className="menu-account__id">
         <span className="menu-account__avatar" aria-hidden="true">
           {getInitials(user.name)}
@@ -361,17 +369,17 @@ function MenuAccount({ onClose, onLogout }) {
           <>
             <a href="#/admin" className="menu-account__link" onClick={onClose}>
               <LayoutDashboard size={16} strokeWidth={1.8} aria-hidden="true" />
-              Dasbor Admin
+              {t('Dasbor Admin')}
             </a>
             <a href="#/akun" className="menu-account__link" onClick={onClose}>
               <UserRound size={16} strokeWidth={1.8} aria-hidden="true" />
-              Akun Saya
+              {t('Akun Saya')}
             </a>
           </>
         ) : (
           <a href="#/akun" className="menu-account__link" onClick={onClose}>
             <UserRound size={16} strokeWidth={1.8} aria-hidden="true" />
-            Akun &amp; Riwayat Pesanan
+            {t('Akun & Riwayat Pesanan')}
           </a>
         )}
         <button
@@ -383,7 +391,7 @@ function MenuAccount({ onClose, onLogout }) {
           }}
         >
           <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
-          Keluar
+          {t('Keluar')}
         </button>
       </div>
     </div>
@@ -394,19 +402,20 @@ export function MobileMenu({ onClose, onOpenInfo, onLogout, onSearch }) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
   const { getCount } = useCatalog()
+  const { t, isEn } = useI18n()
 
   const menuLinks = [
-    { index: '01', label: 'Baru', sub: 'Koleksi terbaru', href: buildShopUrl({ sort: 'newest' }) },
+    { index: '01', label: t('Baru'), sub: t('Koleksi terbaru'), href: buildShopUrl({ sort: 'newest' }) },
     ...CATEGORIES.map((category, index) => ({
       index: String(index + 2).padStart(2, '0'),
-      label: category.label,
-      sub: `${getCount(category.id)} produk`,
+      label: isEn && category.labelEn ? category.labelEn : category.label,
+      sub: t('{n} produk', { n: getCount(category.id) }),
       href: buildShopUrl({ category: category.id }),
     })),
     {
       index: String(CATEGORIES.length + 2).padStart(2, '0'),
-      label: 'Jurnal',
-      sub: 'Catatan dari studio',
+      label: t('Jurnal'),
+      sub: t('Catatan dari studio'),
       href: '/journal',
     },
   ]
@@ -424,14 +433,14 @@ export function MobileMenu({ onClose, onOpenInfo, onLogout, onSearch }) {
       >
         <header className="menu__head">
           <span id="mobile-menu-title" className="sr-only">
-            Menu navigasi
+            {t('Menu navigasi')}
           </span>
           <Logo light onClick={onClose} />
           <button
             type="button"
             className="overlay-close overlay-close--light"
             onClick={onClose}
-            aria-label="Tutup menu"
+            aria-label={t('Tutup menu')}
             data-autofocus
           >
             <X size={22} strokeWidth={1.8} aria-hidden="true" />
@@ -449,14 +458,14 @@ export function MobileMenu({ onClose, onOpenInfo, onLogout, onSearch }) {
               }}
             >
               <Search size={17} strokeWidth={1.8} aria-hidden="true" />
-              <span className="menu-search__text">Cari produk di KANA…</span>
+              <span className="menu-search__text">{t('Cari produk di KANA…')}</span>
               <span className="menu-search__hint" aria-hidden="true">
-                Telusuri
+                {t('Telusuri')}
               </span>
             </button>
           ) : null}
 
-          <nav className="menu__nav" aria-label="Navigasi seluler">
+          <nav className="menu__nav" aria-label={t('Navigasi seluler')}>
             <ul>
               {menuLinks.map((link) => (
                 <li key={link.label}>
@@ -479,20 +488,20 @@ export function MobileMenu({ onClose, onOpenInfo, onLogout, onSearch }) {
         <div className="menu__foot">
           <div className="menu__secondary">
             <button type="button" onClick={() => onOpenInfo('about')}>
-              Tentang KANA
+              {t('Tentang KANA')}
             </button>
             <button type="button" onClick={() => onOpenInfo('faq')}>
-              FAQ
+              {t('FAQ')}
             </button>
             <button type="button" onClick={() => onOpenInfo('shipping')}>
-              Pengiriman &amp; Retur
+              {t('Pengiriman & Retur')}
             </button>
             <button type="button" onClick={() => onOpenInfo('contact')}>
-              Hubungi Kami
+              {t('Hubungi Kami')}
             </button>
           </div>
           <p className="menu__note">
-            Gratis pengiriman untuk pesanan di atas Rp1.500.000 · Retur 30 hari · Garansi resmi KANA.
+            {t('Gratis pengiriman untuk pesanan di atas Rp1.500.000 · Retur 30 hari · Garansi resmi KANA.')}
           </p>
         </div>
       </aside>

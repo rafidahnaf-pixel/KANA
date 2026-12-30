@@ -22,13 +22,16 @@ import { appUrl, copyText } from '../lib/share'
 import { formatIDR } from '../lib/utils'
 import { getCategoryLabel } from '../data/products'
 import { useCatalog } from '../context/CatalogContext'
+import { useI18n } from '../context/I18nContext'
 
 /* ══════════════════════════════════════════════════════════════
    Koleksi Saya — Paspor Produk (garansi & keaslian digital)
    ══════════════════════════════════════════════════════════════ */
 
 function PassportMini({ passport }) {
-  const warranty = getWarrantyInfo(passport)
+  const { t, isEn } = useI18n()
+  const locale = isEn ? 'en-US' : 'id-ID'
+  const warranty = getWarrantyInfo(passport, Date.now(), locale)
   const state = warranty.state
 
   return (
@@ -43,25 +46,25 @@ function PassportMini({ passport }) {
       </div>
       <div className="passport-mini__body">
         <span className="passport-mini__cat">
-          {getCategoryLabel(passport.category)}
+          {getCategoryLabel(passport.category, isEn)}
           {passport.color ? ` · ${passport.color}` : ''}
         </span>
         <strong className="passport-mini__name">{passport.productName}</strong>
         <code className="passport-mini__code">{passport.code}</code>
         <span className={`passport-mini__status passport-mini__status--${state}`}>
-          {state === 'active' ? `Garansi aktif · ${warranty.daysLeft} hari lagi` : warranty.label}
+          {state === 'active' ? t('Garansi aktif · {n} hari lagi', { n: warranty.daysLeft }) : t(warranty.label)}
         </span>
         {state === 'active' ? (
-          <span className="passport-mini__meta">Berlaku hingga {formatLongDate(passport.warrantyEndsAt)}</span>
+          <span className="passport-mini__meta">{t('Berlaku hingga')} {formatLongDate(passport.warrantyEndsAt, locale)}</span>
         ) : null}
         {state === 'expired' ? (
-          <span className="passport-mini__meta">Berakhir {formatLongDate(passport.warrantyEndsAt)}</span>
+          <span className="passport-mini__meta">{t('Berakhir')} {formatLongDate(passport.warrantyEndsAt, locale)}</span>
         ) : null}
         {state === 'void' ? (
-          <span className="passport-mini__meta">{passport.voidReason || warranty.detail}</span>
+          <span className="passport-mini__meta">{t(passport.voidReason || warranty.detail)}</span>
         ) : null}
         <a href={`#/paspor/${passport.code}`} className="passport-mini__link">
-          Lihat paspor
+          {t('Lihat paspor')}
           <ArrowUpRight size={14} strokeWidth={1.9} aria-hidden="true" />
         </a>
       </div>
@@ -70,6 +73,7 @@ function PassportMini({ passport }) {
 }
 
 export function PassportsSection({ revision = '' }) {
+  const { t } = useI18n()
   const [state, setState] = useState({ loading: true, error: '', list: [] })
   const [reload, setReload] = useState(0)
 
@@ -91,7 +95,7 @@ export function PassportsSection({ revision = '' }) {
         if (active) {
           setState({
             loading: false,
-            error: error?.message || 'Koleksi paspor belum dapat dimuat.',
+            error: error?.message || t('Koleksi paspor belum dapat dimuat.'),
             list: [],
           })
         }
@@ -107,36 +111,34 @@ export function PassportsSection({ revision = '' }) {
     <section id="bagian-paspor" className="account-section" aria-labelledby="passports-title">
       <div className="account-main__head">
         <div>
-          <span className="eyebrow eyebrow--plain">Koleksi Saya</span>
+          <span className="eyebrow eyebrow--plain">{t('Koleksi Saya')}</span>
           <h2 id="passports-title" className="account-main__title">
-            Paspor Produk
+            {t('Paspor Produk')}
           </h2>
         </div>
         <span className="account-main__count" aria-live="polite">
-          {loading ? 'Memuat…' : `${list.length} paspor`}
+          {loading ? t('Memuat…') : t('{n} paspor', { n: list.length })}
         </span>
       </div>
       <p className="account-section__lead">
-        Setiap unit yang Anda beli memiliki paspor digital dengan kode acak unik — bukti keaslian sekaligus
-        catatan garansi dan panduan perawatan. Bagikan tautannya untuk verifikasi publik tanpa membuka data
-        pribadi Anda.
+        {t('Setiap unit yang Anda beli memiliki paspor digital dengan kode acak unik — bukti keaslian sekaligus catatan garansi dan panduan perawatan. Bagikan tautannya untuk verifikasi publik tanpa membuka data pribadi Anda.')}
       </p>
 
       {loading && list.length === 0 ? (
         <div className="account-feature-loading" role="status" aria-live="polite" aria-busy="true">
           <LoaderCircle size={18} strokeWidth={2} className="spin" aria-hidden="true" />
-          Memuat paspor produk Anda…
+          {t('Memuat paspor produk Anda…')}
         </div>
       ) : error ? (
         <div className="account-inline-alert" role="alert">
           <AlertCircle size={17} strokeWidth={1.9} aria-hidden="true" />
-          <span>{error}</span>
+          <span>{t(error)}</span>
           <button
             type="button"
             className="btn btn--ghost btn--sm"
             onClick={() => setReload((value) => value + 1)}
           >
-            Coba Lagi
+            {t('Coba Lagi')}
           </button>
         </div>
       ) : list.length === 0 ? (
@@ -144,18 +146,17 @@ export function PassportsSection({ revision = '' }) {
           <span className="account-empty__icon" aria-hidden="true">
             <ShieldCheck size={26} strokeWidth={1.5} />
           </span>
-          <h3>Belum ada paspor produk</h3>
+          <h3>{t('Belum ada paspor produk')}</h3>
           <p>
-            Selesaikan pesanan pertama Anda, dan setiap unit yang dibeli akan otomatis menerima paspor
-            digital beserta masa garansinya di sini.
+            {t('Selesaikan pesanan pertama Anda, dan setiap unit yang dibeli akan otomatis menerima paspor digital beserta masa garansinya di sini.')}
           </p>
           <a href="#/shop" className="btn btn--primary btn--sm">
-            Mulai Belanja
+            {t('Mulai Belanja')}
             <ArrowUpRight size={16} strokeWidth={1.8} aria-hidden="true" />
           </a>
         </div>
       ) : (
-        <ul className="passport-mini-grid" aria-label="Daftar paspor produk Anda">
+        <ul className="passport-mini-grid" aria-label={t('Daftar paspor produk Anda')}>
           {list.map((passport) => (
             <PassportMini key={passport.code} passport={passport} />
           ))}
@@ -165,9 +166,7 @@ export function PassportsSection({ revision = '' }) {
       <p className="account-disclaimer">
         <Info size={15} strokeWidth={1.8} aria-hidden="true" />
         <span>
-          Paspor diterbitkan otomatis untuk setiap unit yang dibeli dan dinonaktifkan bila pesanan
-          dibatalkan. Halaman verifikasi publik di <code>#/paspor/&lt;kode&gt;</code> hanya
-          menampilkan produk, warna, tanggal pembelian, dan status garansi.
+          {t('Paspor diterbitkan otomatis untuk setiap unit yang dibeli dan dinonaktifkan bila pesanan dibatalkan. Halaman verifikasi publik di')} <code>#/paspor/&lt;kode&gt;</code> {t('hanya menampilkan produk, warna, tanggal pembelian, dan status garansi.')}
         </span>
       </p>
     </section>
@@ -179,6 +178,7 @@ export function PassportsSection({ revision = '' }) {
    ══════════════════════════════════════════════════════════════ */
 
 export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
+  const { t } = useI18n()
   const catalog = useCatalog()
   const [gift, setGift] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -206,7 +206,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
       })
       .catch((err) => {
         if (!active) return
-        setLoadError(err?.message || 'Wishlist hadiah belum dapat dimuat.')
+        setLoadError(err?.message || t('Wishlist hadiah belum dapat dimuat.'))
         setLoading(false)
       })
     return () => {
@@ -265,7 +265,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
       setConfirm(null)
       showNotice(message)
     } catch (err) {
-      setError(err?.message || 'Wishlist hadiah belum dapat disimpan. Silakan coba lagi.')
+      setError(err?.message || t('Wishlist hadiah belum dapat disimpan. Silakan coba lagi.'))
     } finally {
       setBusy('')
     }
@@ -277,25 +277,23 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
     <section id="bagian-hadiah" className="account-section" aria-labelledby="gift-title">
       <div className="account-main__head">
         <div>
-          <span className="eyebrow eyebrow--plain">Berbagi</span>
+          <span className="eyebrow eyebrow--plain">{t('Berbagi')}</span>
           <h2 id="gift-title" className="account-main__title">
-            Wishlist Hadiah
+            {t('Wishlist Hadiah')}
           </h2>
         </div>
         <span className={`account-main__count${gift?.enabled ? ' account-main__count--active' : ''}`}>
-          {loading ? 'Memuat…' : gift?.enabled ? 'Tautan aktif' : 'Belum aktif'}
+          {loading ? t('Memuat…') : gift?.enabled ? t('Tautan aktif') : t('Belum aktif')}
         </span>
       </div>
       <p className="account-section__lead">
-        Ubah wishlist Anda menjadi tautan hadiah yang bisa dibuka siapa saja — tamu cukup melihat, teman
-        yang masuk sebagai user dapat menekan “Beli untuk Dia” dan produk langsung masuk ke tas mereka.
-        Tautan dapat dinonaktifkan atau dibuat ulang kapan pun.
+        {t('Ubah wishlist Anda menjadi tautan hadiah yang bisa dibuka siapa saja — tamu cukup melihat, teman yang masuk sebagai user dapat menekan “Beli untuk Dia” dan produk langsung masuk ke tas mereka. Tautan dapat dinonaktifkan atau dibuat ulang kapan pun.')}
       </p>
 
       {loading ? (
         <div className="account-feature-loading" role="status" aria-live="polite" aria-busy="true">
           <LoaderCircle size={18} strokeWidth={2} className="spin" aria-hidden="true" />
-          Memuat pengaturan wishlist hadiah…
+          {t('Memuat pengaturan wishlist hadiah…')}
         </div>
       ) : loadError ? (
         <div className="account-inline-alert" role="alert">
@@ -314,17 +312,16 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
           <div className="gift-panel__preview">
             <div className="gift-panel__preview-head">
               <span className="eyebrow eyebrow--plain">
-                {showingSavedLink ? 'Isi Tautan Hadiah' : 'Isi Wishlist Anda'}
+                {showingSavedLink ? t('Isi Tautan Hadiah') : t('Isi Wishlist Anda')}
               </span>
               <span className="gift-panel__count" aria-live="polite">
-                {previewProducts.length} produk
+                {t('{n} produk', { n: previewProducts.length })}
               </span>
             </div>
             {showingSavedLink ? (
               <p className="gift-panel__hint gift-panel__hint--top">
                 <Info size={14} strokeWidth={1.8} aria-hidden="true" />
-                Wishlist di peramban ini masih kosong. Daftar di atas adalah produk yang tersimpan
-                pada tautan hadiah Anda di server.
+                {t('Wishlist di peramban ini masih kosong. Daftar di atas adalah produk yang tersimpan pada tautan hadiah Anda di server.')}
               </p>
             ) : null}
             {previewProducts.length === 0 ? (
@@ -333,15 +330,14 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                   <Heart size={22} strokeWidth={1.5} />
                 </span>
                 <p>
-                  Wishlist Anda masih kosong. Simpan beberapa produk favorit dengan ikon hati, lalu kembali
-                  ke sini untuk membagikannya sebagai wishlist hadiah.
+                  {t('Wishlist Anda masih kosong. Simpan beberapa produk favorit dengan ikon hati, lalu kembali ke sini untuk membagikannya sebagai wishlist hadiah.')}
                 </p>
                 <a href="#/shop" className="btn btn--outline btn--sm">
-                  Jelajahi Koleksi
+                  {t('Jelajahi Koleksi')}
                 </a>
               </div>
             ) : (
-              <ul className="gift-panel__items" aria-label="Produk di wishlist Anda">
+              <ul className="gift-panel__items" aria-label={t('Produk di wishlist Anda')}>
                 {previewProducts.map((product) => (
                   <li key={product.id} className="gift-panel__item">
                     <a href={`#/product/${product.slug}`} className="gift-panel__thumb" tabIndex={-1} aria-hidden="true">
@@ -353,7 +349,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                       </a>
                       <span className="gift-panel__item-meta">
                         {formatIDR(product.price)}
-                        {product.stock <= 0 ? ' · stok habis' : ''}
+                        {product.stock <= 0 ? ` · ${t('stok habis')}` : ''}
                       </span>
                     </span>
                   </li>
@@ -362,8 +358,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
             )}
             {missingFromCatalog.length > 0 ? (
               <p className="gift-panel__hint">
-                {missingFromCatalog.length} produk di wishlist sudah tidak tersedia di katalog dan tidak
-                disertakan pada tautan hadiah.
+                {t('{n} produk di wishlist sudah tidak tersedia di katalog dan tidak disertakan pada tautan hadiah.', { n: missingFromCatalog.length })}
               </p>
             ) : null}
           </div>
@@ -372,13 +367,13 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
             <div className="gift-panel__fields">
               <div className="field">
                 <label htmlFor="gift-display-name">
-                  Nama tampilan <span className="field__optional">(opsional)</span>
+                  {t('Nama tampilan')} <span className="field__optional">({t('opsional')})</span>
                 </label>
                 <input
                   id="gift-display-name"
                   type="text"
                   maxLength={40}
-                  placeholder="Contoh: Rani"
+                  placeholder={t('Contoh: Rani')}
                   value={form.displayName}
                   onChange={(event) => setForm((prev) => ({ ...prev, displayName: event.target.value }))}
                   autoComplete="off"
@@ -386,13 +381,13 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
               </div>
               <div className="field">
                 <label htmlFor="gift-note">
-                  Catatan untuk penerima <span className="field__optional">(opsional)</span>
+                  {t('Catatan untuk penerima')} <span className="field__optional">({t('opsional')})</span>
                 </label>
                 <input
                   id="gift-note"
                   type="text"
                   maxLength={160}
-                  placeholder="Contoh: Ulang tahunku bulan depan, pilih yang paling kamu suka!"
+                  placeholder={t('Contoh: Ulang tahunku bulan depan, pilih yang paling kamu suka!')}
                   value={form.note}
                   onChange={(event) => setForm((prev) => ({ ...prev, note: event.target.value }))}
                   autoComplete="off"
@@ -403,20 +398,20 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
             {error ? (
               <div className="account-inline-alert" role="alert">
                 <AlertCircle size={17} strokeWidth={1.9} aria-hidden="true" />
-                <span>{error}</span>
+                <span>{t(error)}</span>
               </div>
             ) : null}
             {notice ? (
               <div className="account-inline-alert account-inline-alert--success" role="status">
                 <CheckCircle2 size={17} strokeWidth={1.9} aria-hidden="true" />
-                <span>{notice}</span>
+                <span>{t(notice)}</span>
               </div>
             ) : null}
 
             {gift?.enabled && link ? (
               <div className="share-box">
                 <label className="share-box__label" htmlFor="gift-share-link">
-                  Tautan wishlist hadiah Anda
+                  {t('Tautan wishlist hadiah Anda')}
                 </label>
                 <div className="share-box__row">
                   <input
@@ -429,25 +424,25 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                   />
                   <CopyButton
                     value={link}
-                    label="Salin Tautan"
-                    copiedLabel="Tersalin!"
+                    label={t('Salin Tautan')}
+                    copiedLabel={t('Tersalin!')}
                     className="btn btn--primary btn--sm share-box__copy"
                     onResult={(ok) => {
                       if (!ok) {
-                        setError('Tautan tidak dapat disalin otomatis. Salin manual dari kotak tautan di atas.')
+                        setError(t('Tautan tidak dapat disalin otomatis. Salin manual dari kotak tautan di atas.'))
                       }
                     }}
                   />
                 </div>
                 <div className="share-box__actions">
                   <a href={`#/hadiah/${gift.token}`} className="share-box__preview">
-                    Lihat halaman hadiah
+                    {t('Lihat halaman hadiah')}
                     <ArrowUpRight size={14} strokeWidth={1.9} aria-hidden="true" />
                   </a>
                   <button
                     type="button"
                     className="btn btn--outline btn--sm"
-                    onClick={() => save({ enabled: true }, 'Daftar hadiah diperbarui.')}
+                    onClick={() => save({ enabled: true }, t('Daftar hadiah diperbarui.'))}
                     disabled={Boolean(busy) || (!unsynced && formUnchanged)}
                   >
                     {busy === 'save' ? (
@@ -455,7 +450,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                     ) : (
                       <RefreshCw size={15} strokeWidth={1.9} aria-hidden="true" />
                     )}
-                    Perbarui Daftar
+                    {t('Perbarui Daftar')}
                   </button>
                   <button
                     type="button"
@@ -463,7 +458,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                     onClick={() => setConfirm(confirm === 'regenerate' ? null : 'regenerate')}
                     disabled={Boolean(busy)}
                   >
-                    Buat Tautan Baru
+                    {t('Buat Tautan Baru')}
                   </button>
                   <button
                     type="button"
@@ -471,48 +466,47 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                     onClick={() => setConfirm(confirm === 'disable' ? null : 'disable')}
                     disabled={Boolean(busy)}
                   >
-                    Nonaktifkan
+                    {t('Nonaktifkan')}
                   </button>
                 </div>
                 {unsynced ? (
                   <p className="share-box__hint" role="status">
                     <Info size={14} strokeWidth={1.8} aria-hidden="true" />
-                    Isi wishlist berubah sejak tautan dibuat — tekan <strong>Perbarui Daftar</strong> agar
-                    halaman hadiah mengikuti wishlist terbaru.
+                    {t('Isi wishlist berubah sejak tautan dibuat — tekan')} <strong>{t('Perbarui Daftar')}</strong> {t('agar halaman hadiah mengikuti wishlist terbaru.')}
                   </p>
                 ) : null}
                 {confirm === 'regenerate' ? (
-                  <div className="share-confirm" role="alertdialog" aria-label="Konfirmasi buat tautan baru">
-                    <p>Tautan lama akan langsung tidak berlaku. Buat tautan hadiah baru?</p>
+                  <div className="share-confirm" role="alertdialog" aria-label={t('Konfirmasi buat tautan baru')}>
+                    <p>{t('Tautan lama akan langsung tidak berlaku. Buat tautan hadiah baru?')}</p>
                     <div className="share-confirm__actions">
                       <button
                         type="button"
                         className="btn btn--primary btn--sm"
-                        onClick={() => save({ enabled: true, regenerate: true }, 'Tautan hadiah baru dibuat. Tautan lama sudah tidak berlaku.')}
+                        onClick={() => save({ enabled: true, regenerate: true }, t('Tautan hadiah baru dibuat. Tautan lama sudah tidak berlaku.'))}
                         disabled={Boolean(busy)}
                       >
-                        {busy === 'regenerate' ? 'Membuat…' : 'Ya, Buat Tautan Baru'}
+                        {busy === 'regenerate' ? t('Membuat…') : t('Ya, Buat Tautan Baru')}
                       </button>
                       <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirm(null)}>
-                        Batal
+                        {t('Batal')}
                       </button>
                     </div>
                   </div>
                 ) : null}
                 {confirm === 'disable' ? (
-                  <div className="share-confirm" role="alertdialog" aria-label="Konfirmasi nonaktifkan tautan">
-                    <p>Tautan hadiah akan langsung tidak dapat dibuka oleh siapa pun.</p>
+                  <div className="share-confirm" role="alertdialog" aria-label={t('Konfirmasi nonaktifkan tautan')}>
+                    <p>{t('Tautan hadiah akan langsung tidak dapat dibuka oleh siapa pun.')}</p>
                     <div className="share-confirm__actions">
                       <button
                         type="button"
                         className="btn btn--danger btn--sm"
-                        onClick={() => save({ enabled: false }, 'Tautan hadiah dinonaktifkan.')}
+                        onClick={() => save({ enabled: false }, t('Tautan hadiah dinonaktifkan.'))}
                         disabled={Boolean(busy)}
                       >
-                        {busy === 'disable' ? 'Menonaktifkan…' : 'Ya, Nonaktifkan'}
+                        {busy === 'disable' ? t('Menonaktifkan…') : t('Ya, Nonaktifkan')}
                       </button>
                       <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirm(null)}>
-                        Batal
+                        {t('Batal')}
                       </button>
                     </div>
                   </div>
@@ -522,13 +516,13 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
               <div className="gift-panel__activate">
                 <p className="gift-panel__hint">
                   {wishlistProducts.length === 0
-                    ? 'Tambahkan minimal satu produk ke wishlist untuk mengaktifkan tautan hadiah.'
-                    : 'Tautan dibuat dari kode acak yang sulit ditebak dan hanya dapat dibuka lewat alamat di atas.'}
+                    ? t('Tambahkan minimal satu produk ke wishlist untuk mengaktifkan tautan hadiah.')
+                    : t('Tautan dibuat dari kode acak yang sulit ditebak dan hanya dapat dibuka lewat alamat di atas.')}
                 </p>
                 <button
                   type="button"
                   className="btn btn--primary"
-                  onClick={() => save({ enabled: true }, 'Wishlist hadiah aktif! Bagikan tautannya kepada teman Anda.')}
+                  onClick={() => save({ enabled: true }, t('Wishlist hadiah aktif! Bagikan tautannya kepada teman Anda.'))}
                   disabled={Boolean(busy) || wishlistProducts.length === 0}
                 >
                   {busy === 'save' ? (
@@ -536,7 +530,7 @@ export function GiftWishlistSection({ wishlist = [], wishlistProducts = [] }) {
                   ) : (
                     <Gift size={17} strokeWidth={1.8} aria-hidden="true" />
                   )}
-                  {gift?.token || gift?.updatedAt ? 'Aktifkan Kembali Wishlist Hadiah' : 'Aktifkan Wishlist Hadiah'}
+                  {gift?.token || gift?.updatedAt ? t('Aktifkan Kembali Wishlist Hadiah') : t('Aktifkan Wishlist Hadiah')}
                 </button>
               </div>
             )}
@@ -564,6 +558,8 @@ function toPayloadValue(value) {
 }
 
 export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSaveSizes, onClearAddress }) {
+  const { t, isEn } = useI18n()
+  const locale = isEn ? 'en-US' : 'id-ID'
   const [form, setForm] = useState(EMPTY_SIZE_FORM)
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -611,7 +607,7 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
     setBusy('')
     if (!result?.ok) {
       setErrors(result?.errors && typeof result.errors === 'object' ? result.errors : {})
-      setError(result?.error || 'Profil ukuran belum dapat disimpan. Silakan coba lagi.')
+      setError(result?.error || t('Profil ukuran belum dapat disimpan. Silakan coba lagi.'))
       return
     }
     dirtyRef.current = false
@@ -621,7 +617,7 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
       ringSize: toFormValue(result.sizes?.ringSize),
       faceWidthMm: toFormValue(result.sizes?.faceWidthMm),
     })
-    setNotice('Profil ukuran tersimpan. Panduan ukuran di halaman produk kini menyesuaikan ukuran Anda.')
+    setNotice(t('Profil ukuran tersimpan. Panduan ukuran di halaman produk kini menyesuaikan ukuran Anda.'))
   }
 
   const handleClearAddress = async () => {
@@ -632,32 +628,31 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
     const result = await onClearAddress()
     setBusy('')
     if (!result?.ok) {
-      setAddressError(result?.error || 'Alamat tersimpan belum dapat dihapus.')
+      setAddressError(result?.error || t('Alamat tersimpan belum dapat dihapus.'))
       return
     }
-    setAddressNotice('Alamat tersimpan dihapus.')
+    setAddressNotice(t('Alamat tersimpan dihapus.'))
   }
 
   const sizeFields = [
-    { name: 'wristCm', label: 'Lingkar pergelangan tangan', unit: 'cm', hint: '12–24 cm · untuk kecocokan jam tangan', placeholder: '16', step: '0.1', min: 12, max: 24 },
-    { name: 'ringSize', label: 'Ukuran cincin', unit: 'US', hint: '4–14 · untuk ketersediaan ukuran cincin', placeholder: '7', step: '0.5', min: 4, max: 14 },
-    { name: 'faceWidthMm', label: 'Lebar wajah', unit: 'mm', hint: '110–180 mm · untuk proporsi kacamata', placeholder: '135', step: '1', min: 110, max: 180 },
+    { name: 'wristCm', label: t('Lingkar pergelangan tangan'), unit: 'cm', hint: t('12–24 cm · untuk kecocokan jam tangan'), placeholder: '16', step: '0.1', min: 12, max: 24 },
+    { name: 'ringSize', label: t('Ukuran cincin'), unit: 'US', hint: t('4–14 · untuk ketersediaan ukuran cincin'), placeholder: '7', step: '0.5', min: 4, max: 14 },
+    { name: 'faceWidthMm', label: t('Lebar wajah'), unit: 'mm', hint: t('110–180 mm · untuk proporsi kacamata'), placeholder: '135', step: '1', min: 110, max: 180 },
   ]
 
   return (
     <section id="bagian-ukuran" className="account-section" aria-labelledby="sizes-title">
       <div className="account-main__head">
         <div>
-          <span className="eyebrow eyebrow--plain">Ukuran &amp; Pengiriman</span>
+          <span className="eyebrow eyebrow--plain">{t('Ukuran & Pengiriman')}</span>
           <h2 id="sizes-title" className="account-main__title">
-            Profil Ukuran
+            {t('Profil Ukuran')}
           </h2>
         </div>
-        <span className="account-main__count">{sizesLoading ? 'Memuat…' : 'Opsional'}</span>
+        <span className="account-main__count">{sizesLoading ? t('Memuat…') : t('Opsional')}</span>
       </div>
       <p className="account-section__lead">
-        Simpan ukuran Anda sekali, lalu halaman produk akan menunjukkan panduan “cocok untuk ukuran Anda”.
-        Isi yang Anda ketahui saja — kolom lain boleh dikosongkan.
+        {t('Simpan ukuran Anda sekali, lalu halaman produk akan menunjukkan panduan “cocok untuk ukuran Anda”. Isi yang Anda ketahui saja — kolom lain boleh dikosongkan.')}
       </p>
 
       <form className="profile-form" onSubmit={handleSubmit} noValidate>
@@ -692,7 +687,7 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
               </div>
               {errors[field.name] ? (
                 <p className="field__error" id={`sizes-${field.name}-error`} role="alert">
-                  {errors[field.name]}
+                  {t(errors[field.name])}
                 </p>
               ) : (
                 <p className="profile-form__hint" id={`sizes-${field.name}-hint`}>
@@ -706,13 +701,13 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
         {error ? (
           <div className="account-inline-alert" role="alert">
             <AlertCircle size={17} strokeWidth={1.9} aria-hidden="true" />
-            <span>{error}</span>
+            <span>{t(error)}</span>
           </div>
         ) : null}
         {notice ? (
           <div className="account-inline-alert account-inline-alert--success" role="status">
             <CheckCircle2 size={17} strokeWidth={1.9} aria-hidden="true" />
-            <span>{notice}</span>
+            <span>{t(notice)}</span>
           </div>
         ) : null}
 
@@ -723,10 +718,10 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
             ) : (
               <Sparkles size={16} strokeWidth={1.8} aria-hidden="true" />
             )}
-            {busy === 'sizes' ? 'Menyimpan…' : 'Simpan Profil Ukuran'}
+            {busy === 'sizes' ? t('Menyimpan…') : t('Simpan Profil Ukuran')}
           </button>
           <span className="profile-form__note">
-            Ukuran hanya dipakai untuk panduan di peramban — tidak pernah ditampilkan ke pengguna lain.
+            {t('Ukuran hanya dipakai untuk panduan di peramban — tidak pernah ditampilkan ke pengguna lain.')}
           </span>
         </div>
       </form>
@@ -735,7 +730,7 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
         <div className="profile-address__head">
           <h3 className="profile-address__title">
             <MapPin size={16} strokeWidth={1.8} aria-hidden="true" />
-            Alamat Pengiriman Tersimpan
+            {t('Alamat Pengiriman Tersimpan')}
           </h3>
           {savedAddress?.complete && onClearAddress ? (
             <button
@@ -749,7 +744,7 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
               ) : (
                 <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
               )}
-              Hapus Alamat
+              {t('Hapus Alamat')}
             </button>
           ) : null}
         </div>
@@ -765,26 +760,25 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
             <p className="profile-address__meta">
               <CalendarDays size={14} strokeWidth={1.8} aria-hidden="true" />
               {savedAddress.updatedAt
-                ? `Disimpan ${formatLongDate(savedAddress.updatedAt)} — otomatis terisi saat checkout.`
-                : 'Otomatis terisi saat checkout.'}
+                ? t('Disimpan {date} — otomatis terisi saat checkout.', { date: formatLongDate(savedAddress.updatedAt, locale) })
+                : t('Otomatis terisi saat checkout.')}
             </p>
           </>
         ) : (
           <p className="profile-address__empty">
-            Belum ada alamat tersimpan. Saat checkout, centang <strong>“Simpan alamat ini”</strong> agar
-            pesanan berikutnya terisi otomatis.
+            {t('Belum ada alamat tersimpan. Saat checkout, centang')} <strong>{t('“Simpan alamat ini”')}</strong> {t('agar pesanan berikutnya terisi otomatis.')}
           </p>
         )}
         {addressError ? (
           <div className="account-inline-alert" role="alert">
             <AlertCircle size={17} strokeWidth={1.9} aria-hidden="true" />
-            <span>{addressError}</span>
+            <span>{t(addressError)}</span>
           </div>
         ) : null}
         {addressNotice ? (
           <div className="account-inline-alert account-inline-alert--success" role="status">
             <CheckCircle2 size={17} strokeWidth={1.9} aria-hidden="true" />
-            <span>{addressNotice}</span>
+            <span>{t(addressNotice)}</span>
           </div>
         ) : null}
       </div>
@@ -797,6 +791,7 @@ export function ProfileSection({ sizes, sizesLoading = false, savedAddress, onSa
    ══════════════════════════════════════════════════════════════ */
 
 export function OrderShare({ order, onShareOrder, onNotify }) {
+  const { t } = useI18n()
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(null)
@@ -811,7 +806,7 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
     setBusy('')
     setConfirm(null)
     if (!result?.ok) {
-      setError(result?.error || 'Tautan lacak tidak dapat diperbarui. Silakan coba lagi.')
+      setError(result?.error || t('Tautan lacak tidak dapat diperbarui. Silakan coba lagi.'))
       return
     }
     if (payload.enabled) {
@@ -821,18 +816,18 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
       if (payload.regenerate) {
         onNotify?.(
           copied
-            ? `Tautan lacak baru untuk ${order.id} dibuat & disalin. Tautan lama tidak berlaku.`
-            : `Tautan lacak baru untuk ${order.id} dibuat. Salin tautan di kartu pesanan.`,
+            ? t('Tautan lacak baru untuk {id} dibuat & disalin. Tautan lama tidak berlaku.', { id: order.id })
+            : t('Tautan lacak baru untuk {id} dibuat. Salin tautan di kartu pesanan.', { id: order.id }),
         )
       } else {
         onNotify?.(
           copied
-            ? `Tautan lacak untuk ${order.id} dibuat & disalin.`
-            : `Tautan lacak untuk ${order.id} dibuat. Salin tautan di kartu pesanan.`,
+            ? t('Tautan lacak untuk {id} dibuat & disalin.', { id: order.id })
+            : t('Tautan lacak untuk {id} dibuat. Salin tautan di kartu pesanan.', { id: order.id }),
         )
       }
     } else {
-      onNotify?.(`Tautan lacak pesanan ${order.id} dinonaktifkan.`)
+      onNotify?.(t('Tautan lacak pesanan {id} dinonaktifkan.', { id: order.id }))
     }
   }
 
@@ -842,7 +837,7 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
         <>
           <div className="order-share__row">
             <label className="sr-only" htmlFor={`share-link-${order.id}`}>
-              Tautan lacak publik pesanan {order.id}
+              {t('Tautan lacak publik pesanan {id}', { id: order.id })}
             </label>
             <Share2 size={16} strokeWidth={1.8} aria-hidden="true" className="order-share__icon" />
             <input
@@ -855,12 +850,12 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
             />
             <CopyButton
               value={link}
-              label="Salin"
-              copiedLabel="Tersalin"
+              label={t('Salin')}
+              copiedLabel={t('Tersalin')}
               className="btn btn--outline btn--sm order-share__copy"
               onResult={(ok) => {
                 if (!ok) {
-                  onNotify?.('Tautan tidak dapat disalin otomatis. Salin manual dari kotak tautan.', {
+                  onNotify?.(t('Tautan tidak dapat disalin otomatis. Salin manual dari kotak tautan.'), {
                     duration: 5000,
                   })
                 }
@@ -874,7 +869,7 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
               rel="noreferrer"
               className="order-share__preview"
             >
-              Pratinjau halaman lacak
+              {t('Pratinjau halaman lacak')}
               <ArrowUpRight size={14} strokeWidth={1.9} aria-hidden="true" />
             </a>
             <span className="order-share__spacer" />
@@ -884,7 +879,7 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
               onClick={() => setConfirm(confirm === 'regenerate' ? null : 'regenerate')}
               disabled={Boolean(busy)}
             >
-              Buat Ulang Tautan
+              {t('Buat Ulang Tautan')}
             </button>
             <button
               type="button"
@@ -892,15 +887,15 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
               onClick={() => setConfirm(confirm === 'disable' ? null : 'disable')}
               disabled={Boolean(busy)}
             >
-              Nonaktifkan
+              {t('Nonaktifkan')}
             </button>
           </div>
           {confirm ? (
-            <div className="share-confirm" role="alertdialog" aria-label="Konfirmasi tautan lacak">
+            <div className="share-confirm" role="alertdialog" aria-label={t('Konfirmasi tautan lacak')}>
               <p>
                 {confirm === 'regenerate'
-                  ? 'Tautan lama akan langsung tidak berlaku. Buat tautan lacak baru?'
-                  : 'Tautan lacak akan langsung tidak dapat dibuka oleh siapa pun.'}
+                  ? t('Tautan lama akan langsung tidak berlaku. Buat tautan lacak baru?')
+                  : t('Tautan lacak akan langsung tidak dapat dibuka oleh siapa pun.')}
               </p>
               <div className="share-confirm__actions">
                 {confirm === 'regenerate' ? (
@@ -910,7 +905,7 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
                     onClick={() => run({ enabled: true, regenerate: true })}
                     disabled={Boolean(busy)}
                   >
-                    {busy === 'regenerate' ? 'Membuat…' : 'Ya, Buat Ulang'}
+                    {busy === 'regenerate' ? t('Membuat…') : t('Ya, Buat Ulang')}
                   </button>
                 ) : (
                   <button
@@ -919,11 +914,11 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
                     onClick={() => run({ enabled: false })}
                     disabled={Boolean(busy)}
                   >
-                    {busy === 'disable' ? 'Menonaktifkan…' : 'Ya, Nonaktifkan'}
+                    {busy === 'disable' ? t('Menonaktifkan…') : t('Ya, Nonaktifkan')}
                   </button>
                 )}
                 <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirm(null)}>
-                  Batal
+                  {t('Batal')}
                 </button>
               </div>
             </div>
@@ -942,17 +937,17 @@ export function OrderShare({ order, onShareOrder, onNotify }) {
             ) : (
               <Share2 size={15} strokeWidth={1.8} aria-hidden="true" />
             )}
-            {busy === 'enable' ? 'Membuat tautan…' : 'Bagikan Status Pesanan'}
+            {busy === 'enable' ? t('Membuat tautan…') : t('Bagikan Status Pesanan')}
           </button>
           <span className="order-share__note">
-            Tautan publik hanya menampilkan nomor, status, estimasi tiba, kurir, dan riwayat status.
+            {t('Tautan publik hanya menampilkan nomor, status, estimasi tiba, kurir, dan riwayat status.')}
           </span>
         </div>
       )}
       {error ? (
         <p className="order-share__error" role="alert">
           <AlertCircle size={15} strokeWidth={1.9} aria-hidden="true" />
-          {error}
+          {t(error)}
         </p>
       ) : null}
     </div>

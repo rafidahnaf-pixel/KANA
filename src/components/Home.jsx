@@ -19,6 +19,7 @@ import { useCatalog } from '../context/CatalogContext'
 import { JOURNAL_ARTICLES, TESTIMONIALS } from '../data/content'
 import { buildShopUrl } from '../hooks'
 import { formatIDR } from '../lib/utils'
+import { useI18n } from '../context/I18nContext'
 
 const CATEGORY_ORDER = ['watches', 'bags', 'eyewear', 'jewelry']
 
@@ -55,17 +56,19 @@ const MARQUEE_WORDS = [
 ]
 
 function CategoryCard({ category, index, count }) {
+  const { t, isEn } = useI18n()
+  const label = isEn && category.labelEn ? category.labelEn : category.label
   return (
     <Reveal className={`cat-card cat-card--${category.id}`} delay={index * 80}>
       <a href={`#${buildShopUrl({ category: category.id })}`} className="cat-card__link">
-        <img src={category.image} alt={`Koleksi ${category.label} KANA`} loading="lazy" decoding="async" />
+        <img src={category.image} alt={t('Koleksi {name} KANA', { name: label })} loading="lazy" decoding="async" />
         <span className="cat-card__shade" aria-hidden="true" />
         <span className="cat-card__index">0{index + 1}</span>
-        <span className="cat-card__count">{String(count).padStart(2, '0')} produk</span>
+        <span className="cat-card__count">{t('{n} produk', { n: String(count).padStart(2, '0') })}</span>
         <span className="cat-card__content">
           <span className="cat-card__kicker">{category.short}</span>
-          <span className="cat-card__title">{category.label}</span>
-          <span className="cat-card__desc">{category.description}</span>
+          <span className="cat-card__title">{label}</span>
+          <span className="cat-card__desc">{isEn && category.descriptionEn ? category.descriptionEn : category.description}</span>
         </span>
         <span className="cat-card__arrow" aria-hidden="true">
           <ArrowUpRight size={20} strokeWidth={1.7} />
@@ -92,6 +95,7 @@ function SectionHead({ eyebrow, title, description, light = false, center = fals
 }
 
 function Newsletter() {
+  const { t } = useI18n()
   const [email, setEmail] = useState('')
   const [status, setStatus] = useState('idle')
   const [error, setError] = useState('')
@@ -101,7 +105,7 @@ function Newsletter() {
     const value = email.trim()
     const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)
     if (!valid) {
-      setError('Masukkan alamat email yang valid, contoh: nama@email.com.')
+      setError(t('Masukkan alamat email yang valid, contoh: nama@email.com.'))
       setStatus('error')
       return
     }
@@ -114,13 +118,13 @@ function Newsletter() {
       <div className="container">
         <Reveal className="newsletter__panel">
           <div className="newsletter__copy">
-            <span className="eyebrow eyebrow--light">Surat dari Studio</span>
+            <span className="eyebrow eyebrow--light">{t('Surat dari Studio')}</span>
             <h2 id="newsletter-title" className="section-title">
-              Menjadi yang <em>pertama tahu.</em>
+              {t('Menjadi yang {em}', { em: '' })}
+              <em>{t('pertama tahu.')}</em>
             </h2>
             <p>
-              Akses awal ke koleksi terbatas, catatan perawatan, dan undangan acara privat di studio
-              kami. Tanpa spam — hanya hal-hal yang layak dibuka.
+              {t('Akses awal ke koleksi terbatas, catatan perawatan, dan undangan acara privat di studio kami. Tanpa spam — hanya hal-hal yang layak dibuka.')}
             </p>
           </div>
 
@@ -131,9 +135,9 @@ function Newsletter() {
                   <Check size={22} strokeWidth={2} />
                 </span>
                 <div>
-                  <strong>Terima kasih, Anda sudah terdaftar.</strong>
+                  <strong>{t('Terima kasih, Anda sudah terdaftar.')}</strong>
                   <p>
-                    Kabar koleksi berikutnya akan kami kirim ke <span>{email.trim()}</span>.
+                    {t('Kabar koleksi berikutnya akan kami kirim ke {email}.', { email: email.trim() })}
                   </p>
                   <button
                     type="button"
@@ -143,14 +147,14 @@ function Newsletter() {
                       setStatus('idle')
                     }}
                   >
-                    Daftar dengan email lain
+                    {t('Daftar dengan email lain')}
                   </button>
                 </div>
               </div>
             ) : (
               <form className="newsletter__form" onSubmit={handleSubmit} noValidate>
                 <label htmlFor="newsletter-email" className="newsletter__label">
-                  Alamat email
+                  {t('Alamat email')}
                 </label>
                 <div className={`newsletter__field${status === 'error' ? ' has-error' : ''}`}>
                   <input
@@ -172,7 +176,7 @@ function Newsletter() {
                     aria-describedby={status === 'error' ? 'newsletter-error' : 'newsletter-hint'}
                   />
                   <button type="submit" className="btn btn--light newsletter__submit">
-                    Berlangganan
+                    {t('Berlangganan')}
                     <ArrowRight size={17} strokeWidth={1.8} aria-hidden="true" />
                   </button>
                 </div>
@@ -182,7 +186,7 @@ function Newsletter() {
                   </p>
                 ) : (
                   <p className="newsletter__hint" id="newsletter-hint">
-                    Dengan berlangganan, Anda menyetujui Kebijakan Privasi kami.
+                    {t('Dengan berlangganan, Anda menyetujui Kebijakan Privasi kami.')}
                   </p>
                 )}
               </form>
@@ -202,6 +206,7 @@ export default function Home({
   onOpenInfo,
   onOpenArticle,
 }) {
+  const { t, isEn } = useI18n()
   const [activeTab, setActiveTab] = useState('all')
   const [testimonialIndex, setTestimonialIndex] = useState(0)
   const { products, getFeatured, getCount, getBySlug } = useCatalog()
@@ -234,7 +239,7 @@ export default function Home({
   const featuredArticles = JOURNAL_ARTICLES.filter((article) => article.featured).slice(0, 3)
   const travelArticle = JOURNAL_ARTICLES.find((article) => article.id === 'pack-light')
   const testimonial = TESTIMONIALS[testimonialIndex]
-  const activeTabLabel = activeTab === 'all' ? 'Semua Produk' : getCategoryLabel(activeTab)
+  const activeTabLabel = activeTab === 'all' ? t('Semua Produk') : getCategoryLabel(activeTab, isEn)
 
   const showPrevTestimonial = () =>
     setTestimonialIndex((index) => (index - 1 + TESTIMONIALS.length) % TESTIMONIALS.length)
@@ -250,7 +255,7 @@ export default function Home({
             <Reveal className="hero__eyebrow-wrap">
               <span className="eyebrow">
                 <span className="eyebrow__line" aria-hidden="true" />
-                Koleksi Musim Ini — Vol. 04
+                {t('Koleksi Musim Ini — Vol. 04')}
               </span>
             </Reveal>
             <Reveal as="h1" id="hero-title" className="hero__title" delay={70}>
@@ -259,13 +264,13 @@ export default function Home({
               made <em>extraordinary.</em>
             </Reveal>
             <Reveal as="p" className="hero__lead" delay={140}>
-              Dari jam tangan yang menemani rapat pertama hingga tas yang setia di setiap perjalanan
-              — KANA merancang aksesori dalam jumlah kecil, dengan bahan yang dipilih untuk bertahan
-              lama.
+              {isEn
+                ? 'From the watch that joins your first meeting to the bag that stays true on every journey — KANA designs accessories in small batches, with materials chosen to last.'
+                : 'Dari jam tangan yang menemani rapat pertama hingga tas yang setia di setiap perjalanan — KANA merancang aksesori dalam jumlah kecil, dengan bahan yang dipilih untuk bertahan lama.'}
             </Reveal>
             <Reveal className="hero__cta" delay={200}>
               <a href="#/shop" className="btn btn--primary btn--lg">
-                Jelajahi Koleksi
+                {t('Jelajahi Koleksi')}
                 <ArrowUpRight size={19} strokeWidth={1.8} aria-hidden="true" />
               </a>
               <button
@@ -275,7 +280,7 @@ export default function Home({
                   document.getElementById('filosofi')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }
               >
-                Kisah Kami
+                {t('Kisah Kami')}
                 <ChevronDown size={17} strokeWidth={1.8} aria-hidden="true" />
               </button>
             </Reveal>
@@ -291,7 +296,7 @@ export default function Home({
               <span className="hero__proof-text">
                 <Stars value={5} size={13} />
                 <span>
-                  <strong>4.9/5</strong> dari 12.000+ pelanggan di seluruh Indonesia
+                  <strong>4.9/5</strong> {t('dari 12.000+ pelanggan di seluruh Indonesia')}
                 </span>
               </span>
             </Reveal>
@@ -301,7 +306,7 @@ export default function Home({
             <figure className="hero__frame">
               <img
                 src="/images/hero-travel.jpg"
-                alt="Wanita mengenakan mantel biru, kacamata hitam, dan tas selempang pink di depan katedral"
+                alt={t('Wanita mengenakan mantel biru, kacamata hitam, dan tas selempang pink di depan katedral')}
                 fetchPriority="high"
                 decoding="async"
               />
@@ -328,14 +333,14 @@ export default function Home({
               type="button"
               className="hero__card"
               onClick={() => travelArticle && onOpenArticle(travelArticle)}
-              aria-label="Baca panduan perjalanan: 7 aksesori untuk satu tas kabin"
+              aria-label={t('Baca panduan perjalanan: 7 aksesori untuk satu tas kabin')}
             >
               <span className="hero__card-thumb">
                 <img src="/images/bag-teal.jpg" alt="" aria-hidden="true" loading="lazy" />
               </span>
               <span className="hero__card-text">
                 <span className="hero__card-kicker">The Travel Edit</span>
-                <span className="hero__card-title">7 aksesori untuk satu tas kabin</span>
+                <span className="hero__card-title">{t('7 aksesori untuk satu tas kabin')}</span>
               </span>
               <span className="hero__card-arrow" aria-hidden="true">
                 <ArrowUpRight size={18} strokeWidth={1.8} />
@@ -343,14 +348,14 @@ export default function Home({
             </button>
 
             <span className="hero__caption" aria-hidden="true">
-              Jakarta — 06.24 · Musim Hujan
+              {t('Jakarta — 06.24 · Musim Hujan')}
             </span>
           </Reveal>
         </div>
       </section>
 
       {/* ───────────────────────── BENEFITS ───────────────────────── */}
-      <section className="benefits" aria-label="Keunggulan belanja di KANA">
+      <section className="benefits" aria-label={t('Keunggulan belanja di KANA')}>
         <div className="container benefits__grid">
           {BENEFITS.map((benefit, index) => {
             const Icon = benefit.icon
@@ -360,8 +365,8 @@ export default function Home({
                   <Icon size={21} strokeWidth={1.5} />
                 </span>
                 <span className="benefit__text">
-                  <strong>{benefit.title}</strong>
-                  <span>{benefit.text}</span>
+                  <strong>{t(benefit.title)}</strong>
+                  <span>{t(benefit.text)}</span>
                 </span>
               </Reveal>
             )
@@ -389,13 +394,25 @@ export default function Home({
       <section className="section categories" id="kategori" aria-labelledby="categories-title">
         <div className="container">
           <SectionHead
-            eyebrow="Kategori"
+            eyebrow={t('Kategori')}
             title={
               <span id="categories-title">
-                Temukan <em>tanda tangan</em> Anda.
+                {isEn ? (
+                  <>
+                    Find your <em>signature.</em>
+                  </>
+                ) : (
+                  <>
+                    Temukan <em>tanda tangan</em> Anda.
+                  </>
+                )}
               </span>
             }
-            description="Empat kategori, satu bahasa desain: tenang, fungsional, dan dibuat untuk dipakai setiap hari — bukan hanya untuk momen spesial."
+            description={
+              isEn
+                ? 'Four categories, one design language: calm, functional, and made for everyday wear — not only special moments.'
+                : 'Empat kategori, satu bahasa desain: tenang, fungsional, dan dibuat untuk dipakai setiap hari — bukan hanya untuk momen spesial.'
+            }
           />
           <div className="categories__grid">
             {CATEGORY_ORDER.map((id, index) => (
@@ -414,23 +431,35 @@ export default function Home({
       <section className="section section--card bestsellers" aria-labelledby="bestsellers-title">
         <div className="container">
           <SectionHead
-            eyebrow="Paling Dicari"
+            eyebrow={t('Paling Dicari')}
             title={
               <span id="bestsellers-title">
-                Paling dicintai, <em>bulan ini.</em>
+                {isEn ? (
+                  <>
+                    Most loved, <em>this month.</em>
+                  </>
+                ) : (
+                  <>
+                    Paling dicintai, <em>bulan ini.</em>
+                  </>
+                )}
               </span>
             }
-            description="Potongan yang paling sering kembali ke tas pembeli kami — dipilih berdasarkan ulasan, rating, dan cerita dari rumah-rumah yang memakainya."
+            description={
+              isEn
+                ? 'The pieces that keep returning to our shoppers’ bags — chosen from reviews, ratings, and stories from the homes that wear them.'
+                : 'Potongan yang paling sering kembali ke tas pembeli kami — dipilih berdasarkan ulasan, rating, dan cerita dari rumah-rumah yang memakainya.'
+            }
           />
 
-          <Reveal className="filter-tabs" role="group" aria-label="Filter kategori produk unggulan">
+          <Reveal className="filter-tabs" role="group" aria-label={t('Filter kategori produk unggulan')}>
             <button
               type="button"
               className={`filter-tab${activeTab === 'all' ? ' is-active' : ''}`}
               onClick={() => setActiveTab('all')}
               aria-pressed={activeTab === 'all'}
             >
-              Semua
+              {t('Semua')}
             </button>
             {CATEGORIES.map((category) => (
               <button
@@ -440,7 +469,7 @@ export default function Home({
                 onClick={() => setActiveTab(category.id)}
                 aria-pressed={activeTab === category.id}
               >
-                {category.label}
+                {t(category.label)}
               </button>
             ))}
           </Reveal>
@@ -461,18 +490,18 @@ export default function Home({
             </div>
           ) : (
             <div className="home-empty">
-              <span className="eyebrow eyebrow--plain">Belum ada produk</span>
+              <span className="eyebrow eyebrow--plain">{t('Belum ada produk')}</span>
               <h3>
-                Koleksi ini sedang <em>disiapkan.</em>
+                {t('Koleksi ini sedang')} <em>{t('disiapkan.')}</em>
               </h3>
               <p>
                 {activeTab === 'all'
-                  ? 'Belum ada produk unggulan yang tayang saat ini.'
-                  : `Belum ada produk yang tayang di kategori ${activeTabLabel}.`}{' '}
-                Jelajahi koleksi lainnya atau kembali lagi nanti.
+                  ? t('Belum ada produk unggulan yang tayang saat ini.')
+                  : t('Belum ada produk yang tayang di kategori {label}.', { label: activeTabLabel })}{' '}
+                {t('Jelajahi koleksi lainnya atau kembali lagi nanti.')}
               </p>
               <a href="#/shop" className="btn btn--outline">
-                Lihat Semua Produk
+                {t('Lihat Semua Produk')}
               </a>
             </div>
           )}
@@ -482,7 +511,7 @@ export default function Home({
               href={`#${activeTab === 'all' ? '/shop' : buildShopUrl({ category: activeTab })}`}
               className="btn btn--outline btn--lg"
             >
-              {activeTab === 'all' ? 'Lihat Semua Produk' : `Jelajahi ${activeTabLabel}`}
+              {activeTab === 'all' ? t('Lihat Semua Produk') : t('Jelajahi {label}', { label: activeTabLabel })}
               <ArrowRight size={18} strokeWidth={1.8} aria-hidden="true" />
             </a>
           </Reveal>
@@ -495,27 +524,27 @@ export default function Home({
         <div className="container">
           <Reveal className="nocturne__panel">
             <div className="nocturne__copy">
-              <span className="eyebrow eyebrow--light">Edisi Terbatas — 50 Potong</span>
+              <span className="eyebrow eyebrow--light">{t('Edisi Terbatas — 50 Potong')}</span>
               <h2 id="nocturne-title" className="section-title section-title--light">
                 The Nocturne <em>Edit.</em>
               </h2>
               <p>
-                Lahir dari kegemaran pada malam yang panjang dan detail yang tak tergesa-gesa.
-                Nocturne Automatic 40 hadir dengan dial gading, casing baja gunmetal, dan tali kulit
-                espresso yang dijahit tangan.
+                {isEn
+                  ? 'Born from a fondness for long nights and unhurried details. The Nocturne Automatic 40 arrives with an ivory dial, gunmetal steel case, and hand-stitched espresso leather strap.'
+                  : 'Lahir dari kegemaran pada malam yang panjang dan detail yang tak tergesa-gesa. Nocturne Automatic 40 hadir dengan dial gading, casing baja gunmetal, dan tali kulit espresso yang dijahit tangan.'}
               </p>
               <ul className="nocturne__specs">
-                <li>Gerakan otomatis 27 jewel</li>
-                <li>Kristal safir anti-reflektif</li>
-                <li>Dirakit &amp; dikalibrasi dengan tangan</li>
+                <li>{isEn ? '27-jewel automatic movement' : 'Gerakan otomatis 27 jewel'}</li>
+                <li>{isEn ? 'Anti-reflective sapphire crystal' : 'Kristal safir anti-reflektif'}</li>
+                <li>{isEn ? 'Hand-assembled & calibrated' : 'Dirakit & dikalibrasi dengan tangan'}</li>
               </ul>
               <div className="nocturne__actions">
                 <a href={`#/product/${nocturne.slug}`} className="btn btn--light btn--lg">
-                  Jelajahi {nocturne.name}
+                  {isEn ? 'Explore' : 'Jelajahi'} {nocturne.name}
                   <ArrowUpRight size={19} strokeWidth={1.8} aria-hidden="true" />
                 </a>
                 <a href="#/shop?category=watches" className="link-arrow link-arrow--light">
-                  Semua jam tangan
+                  {isEn ? 'All watches' : 'Semua jam tangan'}
                   <ArrowRight size={17} strokeWidth={1.8} aria-hidden="true" />
                 </a>
               </div>
@@ -524,7 +553,7 @@ export default function Home({
             <div className="nocturne__visual">
               <img
                 src={nocturne.images[0]}
-                alt={`${nocturne.name} — edisi terbatas KANA`}
+                alt={t('{name} — edisi terbatas KANA', { name: nocturne.name })}
                 loading="lazy"
                 decoding="async"
               />
@@ -545,7 +574,7 @@ export default function Home({
             <figure className="story__img story__img--main">
               <img
                 src="/images/flatlay.jpg"
-                alt="Flatlay tas kulit hitam KANA berisi jam tangan, kacamata, dan perhiasan"
+                alt={t('Flatlay tas kulit hitam KANA berisi jam tangan, kacamata, dan perhiasan')}
                 loading="lazy"
                 decoding="async"
               />
@@ -553,7 +582,7 @@ export default function Home({
             <figure className="story__img story__img--sub">
               <img
                 src="/images/watch-on-wrist.jpg"
-                alt="Jam tangan otomatis KANA dikenakan di pergelangan tangan"
+                alt={t('Jam tangan otomatis KANA dikenakan di pergelangan tangan')}
                 loading="lazy"
                 decoding="async"
               />
@@ -561,49 +590,57 @@ export default function Home({
             <div className="story__seal" aria-hidden="true">
               <span className="story__seal-num">12</span>
               <span className="story__seal-text">
-                pengrajin mitra
+                {t('pengrajin mitra')}
                 <br />
-                di Indonesia
+                {t('di Indonesia')}
               </span>
             </div>
           </Reveal>
 
           <div className="story__copy">
             <Reveal>
-              <span className="eyebrow">Filosofi KANA</span>
+              <span className="eyebrow">{isEn ? 'The KANA Philosophy' : 'Filosofi KANA'}</span>
               <h2 id="story-title" className="section-title">
-                Dibuat dalam jumlah kecil. <em>Dirancang untuk bertahan lama.</em>
+                {isEn ? (
+                  <>
+                    Made in small batches. <em>Designed to last.</em>
+                  </>
+                ) : (
+                  <>
+                    Dibuat dalam jumlah kecil. <em>Dirancang untuk bertahan lama.</em>
+                  </>
+                )}
               </h2>
             </Reveal>
             <Reveal delay={80}>
               <p className="story__lead">
-                Kami tidak percaya pada aksesori yang dilempar ke lemari setelah satu musim. Setiap
-                produk KANA lahir dari percakapan panjang antara desainer dan pengrajin, lalu melewati
-                empat belas titik pemeriksaan sebelum masuk ke kotaknya.
+                {isEn
+                  ? 'We do not believe in accessories thrown into a closet after one season. Every KANA product begins with long conversations between designers and artisans, then passes fourteen checkpoints before entering its box.'
+                  : 'Kami tidak percaya pada aksesori yang dilempar ke lemari setelah satu musim. Setiap produk KANA lahir dari percakapan panjang antara desainer dan pengrajin, lalu melewati empat belas titik pemeriksaan sebelum masuk ke kotaknya.'}
               </p>
               <p>
-                Sebagian besar bahan kami berasal dari pemasok yang sudah bekerja dengan kami sejak
-                koleksi pertama: kulit sapi full-grain dari penyamakan bersertifikasi, perak sterling
-                925 daur ulang, dan gerakan jam yang dirakit di Bandung.
+                {isEn
+                  ? 'Most of our materials come from suppliers who have worked with us since the first collection: full-grain cowhide from certified tanneries, recycled 925 sterling silver, and watch movements assembled in Bandung.'
+                  : 'Sebagian besar bahan kami berasal dari pemasok yang sudah bekerja dengan kami sejak koleksi pertama: kulit sapi full-grain dari penyamakan bersertifikasi, perak sterling 925 daur ulang, dan gerakan jam yang dirakit di Bandung.'}
               </p>
             </Reveal>
             <Reveal className="story__stats" delay={140}>
               <div className="story__stat">
                 <strong>100%</strong>
-                <span>Kulit full-grain pilihan, disamak ramah lingkungan</span>
+                <span>{isEn ? 'Selected full-grain leather, responsibly tanned' : 'Kulit full-grain pilihan, disamak ramah lingkungan'}</span>
               </div>
               <div className="story__stat">
                 <strong>4.9/5</strong>
-                <span>Rating rata-rata dari 860+ ulasan terverifikasi</span>
+                <span>{isEn ? 'Average rating from 860+ verified reviews' : 'Rating rata-rata dari 860+ ulasan terverifikasi'}</span>
               </div>
               <div className="story__stat">
-                <strong>30 hari</strong>
-                <span>Retur dan penukaran tanpa pertanyaan</span>
+                <strong>{isEn ? '30 days' : '30 hari'}</strong>
+                <span>{isEn ? 'No-questions returns and exchanges' : 'Retur dan penukaran tanpa pertanyaan'}</span>
               </div>
             </Reveal>
             <Reveal delay={200}>
               <button type="button" className="link-arrow" onClick={() => onOpenInfo('about')}>
-                Baca cerita kami
+                {isEn ? 'Read our story' : 'Baca cerita kami'}
                 <ArrowUpRight size={17} strokeWidth={1.8} aria-hidden="true" />
               </button>
             </Reveal>
@@ -615,17 +652,27 @@ export default function Home({
       <section className="section testimonials" aria-labelledby="testimonials-title">
         <div className="container testimonials__grid">
           <Reveal className="testimonials__intro">
-            <span className="eyebrow">Kata Mereka</span>
+            <span className="eyebrow">{isEn ? 'In Their Words' : 'Kata Mereka'}</span>
             <h2 id="testimonials-title" className="section-title">
-              Dipakai setiap hari, <em>dicintai bertahun-tahun.</em>
+              {isEn ? (
+                <>
+                  Worn every day, <em>loved for years.</em>
+                </>
+              ) : (
+                <>
+                  Dipakai setiap hari, <em>dicintai bertahun-tahun.</em>
+                </>
+              )}
             </h2>
             <p>
-              Ulasan asli dari pembeli yang sudah membawa produk KANA ke dalam rutinitas mereka.
+              {isEn
+                ? 'Real reviews from shoppers who have brought KANA products into their routines.'
+                : 'Ulasan asli dari pembeli yang sudah membawa produk KANA ke dalam rutinitas mereka.'}
             </p>
             <div className="testimonials__summary">
               <Stars value={5} size={15} />
               <span>
-                <strong>4.9 dari 5</strong> · 860+ ulasan terverifikasi
+                <strong>{isEn ? '4.9 out of 5' : '4.9 dari 5'}</strong> · {isEn ? '860+ verified reviews' : '860+ ulasan terverifikasi'}
               </span>
             </div>
           </Reveal>
@@ -637,21 +684,21 @@ export default function Home({
             <div className="testimonials__viewport" aria-live="polite">
               <blockquote className="testimonial" key={testimonial.name}>
                 <Stars value={5} size={15} />
-                <p className="testimonial__quote">&ldquo;{testimonial.quote}&rdquo;</p>
+                <p className="testimonial__quote">&ldquo;{t(testimonial.quote)}&rdquo;</p>
                 <footer className="testimonial__author">
                   <span className="testimonial__avatar" aria-hidden="true">
                     {testimonial.initials}
                   </span>
                   <span className="testimonial__author-text">
                     <strong>{testimonial.name}</strong>
-                    <span>{testimonial.meta}</span>
+                    <span>{t(testimonial.meta)}</span>
                   </span>
                   {getBySlug(testimonial.productSlug) ? (
                     <a
                       href={`#/product/${testimonial.productSlug}`}
                       className="testimonial__product-link"
                     >
-                      Lihat produk
+                      {isEn ? 'View product' : 'Lihat produk'}
                       <ArrowUpRight size={14} strokeWidth={1.8} aria-hidden="true" />
                     </a>
                   ) : null}
@@ -660,14 +707,14 @@ export default function Home({
             </div>
 
             <div className="testimonials__controls">
-              <div className="testimonials__dots" role="group" aria-label="Pilih ulasan">
+              <div className="testimonials__dots" role="group" aria-label={t('Pilih ulasan')}>
                 {TESTIMONIALS.map((item, index) => (
                   <button
                     key={item.name}
                     type="button"
                     className={`testimonials__dot${index === testimonialIndex ? ' is-active' : ''}`}
                     onClick={() => setTestimonialIndex(index)}
-                    aria-label={`Tampilkan ulasan ${index + 1} dari ${TESTIMONIALS.length}: ${item.name}`}
+                    aria-label={t('Tampilkan ulasan {n} dari {total}: {name}', { n: index + 1, total: TESTIMONIALS.length, name: item.name })}
                     aria-current={index === testimonialIndex ? 'true' : undefined}
                   >
                     <span />
@@ -679,10 +726,10 @@ export default function Home({
                   {String(testimonialIndex + 1).padStart(2, '0')} /{' '}
                   {String(TESTIMONIALS.length).padStart(2, '0')}
                 </span>
-                <button type="button" onClick={showPrevTestimonial} aria-label="Ulasan sebelumnya">
+                <button type="button" onClick={showPrevTestimonial} aria-label={t('Ulasan sebelumnya')}>
                   <ArrowLeft size={18} strokeWidth={1.7} aria-hidden="true" />
                 </button>
-                <button type="button" onClick={showNextTestimonial} aria-label="Ulasan berikutnya">
+                <button type="button" onClick={showNextTestimonial} aria-label={t('Ulasan berikutnya')}>
                   <ArrowRight size={18} strokeWidth={1.7} aria-hidden="true" />
                 </button>
               </div>
@@ -695,36 +742,48 @@ export default function Home({
       <section className="section section--card journal-teaser" aria-labelledby="journal-teaser-title">
         <div className="container">
           <SectionHead
-            eyebrow="Jurnal"
+            eyebrow={isEn ? 'Journal' : 'Jurnal'}
             title={
               <span id="journal-teaser-title">
-                Catatan tentang gaya, <em>bahan, dan waktu.</em>
+                {isEn ? (
+                  <>
+                    Notes on style, <em>materials, and time.</em>
+                  </>
+                ) : (
+                  <>
+                    Catatan tentang gaya, <em>bahan, dan waktu.</em>
+                  </>
+                )}
               </span>
             }
-            description="Panduan, cerita di balik layar, dan refleksi singkat dari studio kami — untuk membantu Anda memilih dan merawat aksesori dengan lebih sadar."
+            description={
+              isEn
+                ? 'Guides, behind-the-scenes stories, and short reflections from our studio — to help you choose and care for accessories more thoughtfully.'
+                : 'Panduan, cerita di balik layar, dan refleksi singkat dari studio kami — untuk membantu Anda memilih dan merawat aksesori dengan lebih sadar.'
+            }
           />
 
           <div className="journal-grid">
             {featuredArticles.map((article, index) => (
               <Reveal key={article.id} as="article" className="journal-card" delay={index * 90}>
                 <div className="journal-card__media">
-                  <img src={article.image} alt={article.title} loading="lazy" decoding="async" />
-                  <span className="journal-card__tag">{article.category}</span>
+                  <img src={article.image} alt={t(article.title)} loading="lazy" decoding="async" />
+                  <span className="journal-card__tag">{t(article.category)}</span>
                 </div>
                 <div className="journal-card__body">
                   <div className="journal-card__meta">
-                    <span>{article.date}</span>
+                    <span>{t(article.date)}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{article.readTime} baca</span>
+                    <span>{t('{n} baca', { n: article.readTime })}</span>
                   </div>
                   <h3 className="journal-card__title">
                     <button type="button" onClick={() => onOpenArticle(article)}>
-                      {article.title}
+                      {t(article.title)}
                     </button>
                   </h3>
-                  <p className="journal-card__excerpt">{article.excerpt}</p>
+                  <p className="journal-card__excerpt">{t(article.excerpt)}</p>
                   <button type="button" className="link-arrow journal-card__more" onClick={() => onOpenArticle(article)}>
-                    Baca artikel
+                    {t('Baca artikel')}
                     <ArrowUpRight size={16} strokeWidth={1.8} aria-hidden="true" />
                   </button>
                 </div>
@@ -734,7 +793,7 @@ export default function Home({
 
           <Reveal className="journal-teaser__more">
             <a href="#/journal" className="btn btn--outline">
-              Lihat Semua Artikel
+              {isEn ? 'View All Articles' : 'Lihat Semua Artikel'}
               <ArrowRight size={17} strokeWidth={1.8} aria-hidden="true" />
             </a>
           </Reveal>

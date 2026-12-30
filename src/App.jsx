@@ -8,6 +8,8 @@ import Journal from './components/Journal'
 import QuickView from './components/QuickView'
 import SearchOverlay from './components/SearchOverlay'
 import { CartDrawer, MobileMenu, WishlistDrawer } from './components/Drawers'
+import BottomNav from './components/BottomNav'
+import { useI18n } from './context/I18nContext'
 import NotificationsDrawer from './components/NotificationsDrawer'
 import { GiftWishlistPage, PassportPage, TrackOrderPage } from './components/FeaturePages'
 import CheckoutModal from './components/CheckoutModal'
@@ -20,6 +22,11 @@ import AdminPage from './components/AdminPage'
 import { AdminDenied, AdminRequired, AuthRequired } from './components/GateScreens'
 import { MAX_QTY_PER_ITEM, getCategory } from './data/products'
 import { INFO_PAGES } from './data/content'
+import {
+  getDefaultSize,
+  getProductSizeConfig,
+  isSizeValid,
+} from './data/variants'
 import { navigate, useRoute } from './hooks'
 import { useAuth } from './context/AuthContext'
 import { useCatalog } from './context/CatalogContext'
@@ -28,22 +35,22 @@ import { formatIDR } from './lib/utils'
 import { CART_BASE_KEY, WISHLIST_BASE_KEY, readScopedList, writeScopedList } from './lib/userStorage'
 
 function NotFoundPage() {
+  const { t } = useI18n()
   return (
     <div className="container not-found">
-      <span className="eyebrow">404 — Halaman Tidak Ditemukan</span>
+      <span className="eyebrow">{t('404 — Halaman Tidak Ditemukan')}</span>
       <h1 className="not-found__title">
-        Sepertinya Anda <em>tersesat sejenak.</em>
+        {t('Sepertinya Anda')} <em>{t('tersesat sejenak.')}</em>
       </h1>
       <p>
-        Halaman yang Anda cari tidak tersedia atau sudah dipindahkan. Mari kembali ke koleksi kami —
-        ada banyak hal baik yang menunggu.
+        {t('Halaman yang Anda cari tidak tersedia atau sudah dipindahkan. Mari kembali ke koleksi kami — ada banyak hal baik yang menunggu.')}
       </p>
       <div className="not-found__actions">
         <a href="#/shop" className="btn btn--primary btn--lg">
-          Jelajahi Koleksi
+          {t('Jelajahi Koleksi')}
         </a>
         <a href="#/" className="btn btn--outline btn--lg">
-          Kembali ke Beranda
+          {t('Kembali ke Beranda')}
         </a>
       </div>
     </div>
@@ -59,6 +66,7 @@ const EMPTY_NOTIF_STATE = { userId: null, list: EMPTY_LIST, unread: 0, loading: 
 const EMPTY_PROFILE_STATE = { userId: null, sizes: null, address: null, loading: false }
 
 function AppBoot({ error = '', onRetry, retrying = false }) {
+  const { t, isEn } = useI18n()
   return (
     <div className="app app--boot">
       <main className="boot" aria-live="polite" aria-busy={!error}>
@@ -66,21 +74,21 @@ function AppBoot({ error = '', onRetry, retrying = false }) {
           <Logo light />
           {error ? (
             <>
-              <span className="eyebrow boot__eyebrow">Koneksi Terputus</span>
+              <span className="eyebrow boot__eyebrow">{t('Koneksi Terputus')}</span>
               <h1 className="boot__title">
-                Koleksi belum dapat <em>dimuat.</em>
+                {t('Koleksi belum dapat')} <em>{t('dimuat.')}</em>
               </h1>
               <p className="boot__text" role="alert">
-                {error}
+                {isEn && error ? t(error) : error}
               </p>
               <button type="button" className="btn btn--light btn--lg" onClick={onRetry} disabled={retrying}>
-                {retrying ? 'Menghubungkan…' : 'Coba Lagi'}
+                {retrying ? t('Menghubungkan…') : t('Coba Lagi')}
               </button>
             </>
           ) : (
             <>
               <span className="boot__spinner" aria-hidden="true" />
-              <span className="boot__label">Menyiapkan koleksi KANA…</span>
+              <span className="boot__label">{t('Menyiapkan koleksi KANA…')}</span>
             </>
           )}
         </div>
@@ -129,6 +137,7 @@ export default function App() {
 
   const { user, authReady, logout } = useAuth()
   const catalog = useCatalog()
+  const { t } = useI18n()
   const userId = user?.id ?? null
   const role = user?.role ?? 'guest'
   const canShop = role === 'user'
@@ -294,12 +303,12 @@ export default function App() {
       } catch (error) {
         setNotifData((previous) =>
           previous.userId === userId
-            ? { ...previous, loading: false, error: error.message || 'Notifikasi belum dapat dimuat.' }
+            ? { ...previous, loading: false, error: error.message || t('Notifikasi belum dapat dimuat.') }
             : previous,
         )
       }
     },
-    [userId],
+    [userId, t],
   )
 
   useEffect(() => {
@@ -435,11 +444,26 @@ export default function App() {
           const color = product.colors.some((option) => option.name === item.color)
             ? item.color
             : product.colors[0].name
+          // Produk bervarian ukuran (jam, cincin, gelang, kalung) selalu membawa ukuran valid.
+          const sizeConfig = getProductSizeConfig(product)
+          const size =
+            sizeConfig.options.length > 0
+              ? isSizeValid(product, item.size)
+                ? String(item.size)
+                : getDefaultSize(product, sizes)
+              : ''
           const qty = Math.min(stockLimit, Math.max(1, Math.floor(Number(item.qty)) || 1))
-          return { productId: product.id, color, qty, product }
+          return {
+            key: `${product.id}::${color}::${size}`,
+            productId: product.id,
+            color,
+            size,
+            qty,
+            product,
+          }
         })
         .filter(Boolean),
-    [cart, catalog],
+    [cart, catalog, sizes],
   )
 
   const subtotal = useMemo(
@@ -570,46 +594,46 @@ export default function App() {
 
   /* ── Document title ──────────────────────────────────────── */
   useEffect(() => {
-    let title = 'KANA — Aksesori untuk Kehidupan yang Diperhatikan'
+    let title = t('KANA — Aksesori untuk Kehidupan yang Diperhatikan')
     if (cleanPath === '/shop') {
       const category = getCategory(route.params.get('category') || '')
       const query = route.params.get('q')
       title = category
-        ? `${category.label} — KANA`
+        ? `${t(category.label)} — KANA`
         : query
-          ? `Hasil pencarian “${query}” — KANA`
-          : 'Semua Produk — KANA'
+          ? t('Hasil pencarian “{q}” — KANA', { q: query })
+          : t('Semua Produk — KANA')
     } else if (cleanPath.startsWith('/product/')) {
       const product = catalog.getBySlug(productSlug)
-      title = product ? `${product.name} — KANA` : 'Produk tidak ditemukan — KANA'
+      title = product ? `${product.name} — KANA` : t('Produk tidak ditemukan — KANA')
     } else if (cleanPath === '/journal') {
-      title = 'Jurnal — KANA'
+      title = t('Jurnal — KANA')
     } else if (cleanPath === '/masuk') {
-      title = 'Masuk — KANA'
+      title = t('Masuk — KANA')
     } else if (cleanPath === '/daftar') {
-      title = 'Daftar Akun — KANA'
+      title = t('Daftar Akun — KANA')
     } else if (cleanPath === '/akun') {
-      title = user ? 'Akun Saya — KANA' : 'Masuk untuk Melihat Akun — KANA'
+      title = user ? t('Akun Saya — KANA') : t('Masuk untuk Melihat Akun — KANA')
     } else if (cleanPath === '/admin') {
-      title = isAdmin ? 'Dasbor Admin — KANA' : 'Area Admin — KANA'
+      title = isAdmin ? t('Dasbor Admin — KANA') : t('Area Admin — KANA')
     } else if (cleanPath.startsWith('/paspor/')) {
-      title = 'Paspor Produk — KANA'
+      title = t('Paspor Produk — KANA')
     } else if (cleanPath.startsWith('/hadiah/')) {
-      title = 'Wishlist Hadiah — KANA'
+      title = t('Wishlist Hadiah — KANA')
     } else if (cleanPath.startsWith('/lacak/')) {
-      title = 'Lacak Pesanan — KANA'
+      title = t('Lacak Pesanan — KANA')
     } else if (cleanPath !== '/') {
-      title = 'Halaman tidak ditemukan — KANA'
+      title = t('Halaman tidak ditemukan — KANA')
     }
     document.title = title
-  }, [cleanPath, routeKey, route.params, productSlug, catalog, user, isAdmin])
+  }, [cleanPath, routeKey, route.params, productSlug, catalog, user, isAdmin, t])
 
   /* ── Role-aware shopping prompts ─────────────────────────── */
   const promptShopAccess = useCallback(
-    (action = 'menambahkan produk ke tas') => {
+    (action = t('menambahkan produk ke tas')) => {
       if (role === 'admin') {
-        showToast('Akun Admin hanya mengelola katalog. Masuk sebagai user untuk berbelanja.', {
-          actionLabel: 'Dasbor Admin',
+        showToast(t('Akun Admin hanya mengelola katalog. Masuk sebagai user untuk berbelanja.'), {
+          actionLabel: t('Dasbor Admin'),
           onAction: () => navigate('/admin'),
           duration: 5200,
         })
@@ -617,13 +641,13 @@ export default function App() {
       }
       const skipNext = cleanPath === '/masuk' || cleanPath === '/daftar'
       const next = skipNext || cleanPath === '/' ? '' : currentLocation
-      showToast(`Masuk sebagai user untuk ${action}.`, {
-        actionLabel: 'Masuk',
+      showToast(t('Masuk sebagai user untuk {action}.', { action }), {
+        actionLabel: t('Masuk'),
         onAction: () => navigate(`/masuk${next ? `?next=${encodeURIComponent(next)}` : ''}`),
         duration: 6000,
       })
     },
-    [role, showToast, cleanPath, currentLocation],
+    [role, showToast, cleanPath, currentLocation, t],
   )
 
   /* ── Pantauan stok/harga (khusus role user) ──────────────── */
@@ -631,7 +655,7 @@ export default function App() {
     async (product, kind, targetPrice) => {
       if (!canShop) {
         promptShopAccess(
-          kind === 'stock' ? 'mendaftar daftar tunggu restock' : 'memantau harga produk',
+          kind === 'stock' ? t('mendaftar daftar tunggu restock') : t('memantau harga produk'),
         )
         return
       }
@@ -646,8 +670,8 @@ export default function App() {
           setWatches(Array.isArray(data?.watches) ? data.watches : [])
           showToast(
             kind === 'stock'
-              ? `Daftar tunggu restock ${product.name} dibatalkan.`
-              : `Pantauan harga ${product.name} dibatalkan.`,
+              ? t('Daftar tunggu restock {name} dibatalkan.', { name: product.name })
+              : t('Pantauan harga {name} dibatalkan.', { name: product.name }),
           )
         } else {
           const data = await api.put('/api/watches', {
@@ -658,24 +682,27 @@ export default function App() {
           setWatches(Array.isArray(data?.watches) ? data.watches : [])
           showToast(
             kind === 'stock'
-              ? `Kami akan mengabari lewat lonceng notifikasi saat ${product.name} tersedia kembali.`
-              : `Harga ${product.name} dipantau. Kabar dikirim bila turun di bawah ${formatIDR(data?.watch?.targetPrice ?? product.price)}.`,
+              ? t('Kami akan mengabari lewat lonceng notifikasi saat {name} tersedia kembali.', { name: product.name })
+              : t('Harga {name} dipantau. Kabar dikirim bila turun di bawah {price}.', {
+                  name: product.name,
+                  price: formatIDR(data?.watch?.targetPrice ?? product.price),
+                }),
           )
         }
       } catch (error) {
-        showToast(error.message || 'Pantauan belum dapat diperbarui. Silakan coba lagi.')
+        showToast(error.message || t('Pantauan belum dapat diperbarui. Silakan coba lagi.'))
         if (error?.status === 409) catalog.refresh().catch(() => {})
       } finally {
         watchBusyRef.current.delete(key)
       }
     },
-    [canShop, promptShopAccess, watches, showToast, catalog],
+    [canShop, promptShopAccess, watches, showToast, catalog, t],
   )
 
   /* ── Profil ukuran, alamat tersimpan, tautan lacak ───────── */
   const handleSaveSizes = useCallback(
     async (payload) => {
-      if (!canShop) return { ok: false, error: 'Profil ukuran hanya tersedia untuk akun user.' }
+      if (!canShop) return { ok: false, error: t('Profil ukuran hanya tersedia untuk akun user.') }
       try {
         const data = await api.put('/api/profile/sizes', payload)
         setProfileData((previous) =>
@@ -685,17 +712,17 @@ export default function App() {
       } catch (error) {
         return {
           ok: false,
-          error: error.message || 'Profil ukuran belum dapat disimpan.',
+          error: error.message || t('Profil ukuran belum dapat disimpan.'),
           errors:
             error?.data?.errors && typeof error.data.errors === 'object' ? error.data.errors : null,
         }
       }
     },
-    [canShop, userId],
+    [canShop, userId, t],
   )
 
   const handleClearAddress = useCallback(async () => {
-    if (!canShop) return { ok: false, error: 'Alamat tersimpan hanya tersedia untuk akun user.' }
+    if (!canShop) return { ok: false, error: t('Alamat tersimpan hanya tersedia untuk akun user.') }
     try {
       const data = await api.delete('/api/profile/address')
       setProfileData((previous) =>
@@ -703,9 +730,9 @@ export default function App() {
       )
       return { ok: true, address: data?.address || null }
     } catch (error) {
-      return { ok: false, error: error.message || 'Alamat tersimpan belum dapat dihapus.' }
+      return { ok: false, error: error.message || t('Alamat tersimpan belum dapat dihapus.') }
     }
-  }, [canShop, userId])
+  }, [canShop, userId, t])
 
   const handleAddressSaved = useCallback(
     (address) => {
@@ -716,7 +743,7 @@ export default function App() {
 
   const handleShareOrder = useCallback(
     async (orderId, payload) => {
-      if (!canShop || !orderId) return { ok: false, error: 'Pesanan tidak ditemukan.' }
+      if (!canShop || !orderId) return { ok: false, error: t('Pesanan tidak ditemukan.') }
       try {
         const data = await api.put(`/api/orders/${encodeURIComponent(orderId)}/share`, {
           enabled: Boolean(payload?.enabled),
@@ -733,61 +760,78 @@ export default function App() {
         )
         return { ok: true, order: updated }
       } catch (error) {
-        return { ok: false, error: error.message || 'Tautan lacak tidak dapat diperbarui.' }
+        return { ok: false, error: error.message || t('Tautan lacak tidak dapat diperbarui.') }
       }
     },
-    [canShop, userId],
+    [canShop, userId, t],
   )
 
   /* ── Cart operations ─────────────────────────────────────── */
   const addToCart = useCallback(
     (product, color, qty = 1, options = {}) => {
       if (!canShop) {
-        promptShopAccess('menambahkan produk ke tas')
+        promptShopAccess(t('menambahkan produk ke tas'))
         return
       }
-      const { openDrawer = false, silent = false } = options
+      const { openDrawer = false, silent = false, size: requestedSize = '' } = options
       const fresh = catalog.getById(product.id)
       if (!fresh) {
-        showToast('Produk ini sudah tidak tersedia di katalog.')
+        showToast(t('Produk ini sudah tidak tersedia di katalog.'))
         return
       }
       const stock = Math.max(0, fresh.stock)
       if (stock < 1) {
-        showToast(`Stok ${fresh.name} sedang habis.`)
+        showToast(t('Stok {name} sedang habis.', { name: fresh.name }))
         return
       }
       const limit = Math.min(MAX_QTY_PER_ITEM, stock)
       const validColor = fresh.colors.some((option) => option.name === color)
         ? color
         : fresh.colors[0].name
+      const sizeConfig = getProductSizeConfig(fresh)
+      const validSize =
+        sizeConfig.options.length > 0
+          ? isSizeValid(fresh, requestedSize)
+            ? String(requestedSize)
+            : getDefaultSize(fresh, sizes)
+          : ''
       const amount = Math.max(1, Math.floor(Number(qty)) || 1)
-      const existing = cart.find((item) => item.productId === fresh.id && item.color === validColor)
-      const currentQty = existing ? Math.min(limit, Math.max(0, Math.floor(Number(existing.qty)) || 0)) : 0
+      const inCartForProduct = (list) =>
+        list
+          .filter((item) => item.productId === fresh.id)
+          .reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.qty)) || 0), 0)
+      const currentProductQty = inCartForProduct(cart)
+      const remaining = limit - currentProductQty
 
-      if (currentQty >= limit) {
+      if (remaining <= 0) {
         showToast(
           limit < MAX_QTY_PER_ITEM
-            ? `Stok ${fresh.name} tersisa ${limit} unit.`
-            : `Maksimal ${MAX_QTY_PER_ITEM} unit untuk ${fresh.name} dalam satu pesanan.`,
+            ? t('Stok {name} tersisa {n} unit.', { name: fresh.name, n: limit })
+            : t('Maksimal {max} unit untuk {name} dalam satu pesanan.', { max: MAX_QTY_PER_ITEM, name: fresh.name }),
         )
         return
       }
 
-      const planned = Math.min(limit, currentQty + amount)
-      const capped = currentQty + amount > limit
+      const addAmount = Math.min(amount, remaining)
+      const capped = amount > remaining
 
       setCart((previous) => {
         const found = previous.find(
-          (item) => item.productId === fresh.id && item.color === validColor,
+          (item) =>
+            item.productId === fresh.id &&
+            item.color === validColor &&
+            (item.size || '') === validSize,
         )
         if (found) {
           const foundQty = Math.max(0, Math.floor(Number(found.qty)) || 0)
           return previous.map((item) =>
-            item === found ? { ...item, qty: Math.min(limit, foundQty + amount) } : item,
+            item === found ? { ...item, qty: foundQty + addAmount } : item,
           )
         }
-        return [...previous, { productId: fresh.id, color: validColor, qty: planned }]
+        return [
+          ...previous,
+          { productId: fresh.id, color: validColor, size: validSize, qty: addAmount },
+        ]
       })
 
       if (openDrawer) {
@@ -802,63 +846,92 @@ export default function App() {
         showToast(
           capped
             ? limit < MAX_QTY_PER_ITEM
-              ? `Jumlah ${fresh.name} disesuaikan dengan stok tersisa (${limit} unit).`
-              : `Jumlah ${fresh.name} dibatasi ${MAX_QTY_PER_ITEM} unit per pesanan.`
-            : `${fresh.name} ditambahkan ke tas.`,
+              ? t('Jumlah {name} disesuaikan dengan stok tersisa ({n} unit).', { name: fresh.name, n: limit })
+              : t('Jumlah {name} dibatasi {max} unit per pesanan.', { name: fresh.name, max: MAX_QTY_PER_ITEM })
+            : t('{name} ditambahkan ke tas.', { name: fresh.name }),
           {
-            actionLabel: 'Lihat Tas',
+            actionLabel: t('Lihat Tas'),
             onAction: () => openPanel('cart'),
           },
         )
       }
     },
-    [canShop, promptShopAccess, catalog, cart, setCart, showToast, openPanel],
+    [canShop, promptShopAccess, catalog, cart, setCart, showToast, openPanel, sizes, t],
   )
 
   const updateCartQty = useCallback(
-    (productId, color, nextQty) => {
+    (productId, color, size, nextQty) => {
       const product = catalog.getById(productId)
       const limit = product ? Math.min(MAX_QTY_PER_ITEM, Math.max(1, product.stock)) : MAX_QTY_PER_ITEM
-      const qty = Math.min(limit, Math.max(1, Math.floor(nextQty) || 1))
+      const otherQty = cart
+        .filter((item) => item.productId === productId && !(item.color === color && (item.size || '') === (size || '')))
+        .reduce((sum, item) => sum + (Math.max(0, Math.floor(Number(item.qty)) || 0)), 0)
+      const effectiveLimit = Math.max(1, limit - otherQty)
+      const qty = Math.min(effectiveLimit, Math.max(1, Math.floor(nextQty) || 1))
       setCart((previous) =>
         previous.map((item) =>
-          item.productId === productId && item.color === color ? { ...item, qty } : item,
+          item.productId === productId &&
+          item.color === color &&
+          (item.size || '') === (size || '')
+            ? { ...item, size: size || '', qty }
+            : item,
         ),
       )
     },
-    [catalog, setCart],
+    [cart, catalog, setCart],
   )
 
   const removeFromCart = useCallback(
-    (productId, color) => {
-      const removed = cart.find((item) => item.productId === productId && item.color === color)
+    (productId, color, size = '') => {
+      const normalizedSize = size || ''
+      const removed = cart.find(
+        (item) =>
+          item.productId === productId &&
+          item.color === color &&
+          (item.size || '') === normalizedSize,
+      )
       setCart((previous) =>
-        previous.filter((item) => !(item.productId === productId && item.color === color)),
+        previous.filter(
+          (item) =>
+            !(
+              item.productId === productId &&
+              item.color === color &&
+              (item.size || '') === normalizedSize
+            ),
+        ),
       )
       const product = catalog.getById(productId)
       if (product && removed) {
         const removedQty = removed.qty
-        showToast(`${product.name} dihapus dari tas.`, {
-          actionLabel: 'Urungkan',
+        const removedSize = removed.size || ''
+        showToast(t('{name} dihapus dari tas.', { name: product.name }), {
+          actionLabel: t('Urungkan'),
           duration: 5500,
           onAction: () =>
             setCart((previous) => {
-              if (previous.some((item) => item.productId === productId && item.color === color)) {
+              if (
+                previous.some(
+                  (item) =>
+                    item.productId === productId &&
+                    item.color === color &&
+                    (item.size || '') === normalizedSize,
+                )
+              ) {
                 return previous
               }
-              return [...previous, { ...removed, qty: removedQty }]
+              return [...previous, { ...removed, size: removedSize, qty: removedQty }]
             }),
         })
       }
     },
-    [cart, catalog, setCart, showToast],
+    [cart, catalog, setCart, showToast, t],
   )
 
   /* ── Wishlist operations ─────────────────────────────────── */
   const toggleWishlist = useCallback(
     (product) => {
       if (!canShop) {
-        promptShopAccess('menyimpan produk ke wishlist')
+        promptShopAccess(t('menyimpan produk ke wishlist'))
         return
       }
       const exists = wishlist.includes(product.id)
@@ -867,23 +940,23 @@ export default function App() {
       )
       showToast(
         exists
-          ? `${product.name} dihapus dari wishlist.`
-          : `${product.name} disimpan ke wishlist.`,
+          ? t('{name} dihapus dari wishlist.', { name: product.name })
+          : t('{name} disimpan ke wishlist.', { name: product.name }),
         exists
           ? {}
-          : { actionLabel: 'Lihat Wishlist', onAction: () => openPanel('wishlist') },
+          : { actionLabel: t('Lihat Wishlist'), onAction: () => openPanel('wishlist') },
       )
     },
-    [canShop, promptShopAccess, wishlist, setWishlist, showToast, openPanel],
+    [canShop, promptShopAccess, wishlist, setWishlist, showToast, openPanel, t],
   )
 
   const removeFromWishlist = useCallback(
     (productId) => {
       const product = catalog.getById(productId)
       setWishlist((previous) => previous.filter((id) => id !== productId))
-      if (product) showToast(`${product.name} dihapus dari wishlist.`)
+      if (product) showToast(t('{name} dihapus dari wishlist.', { name: product.name }))
     },
-    [catalog, setWishlist, showToast],
+    [catalog, setWishlist, showToast, t],
   )
 
   /* ── Handlers ────────────────────────────────────────────── */
@@ -893,7 +966,8 @@ export default function App() {
   )
 
   const handlePurchaseAdd = useCallback(
-    (product, color, qty) => addToCart(product, color, qty, { openDrawer: true, silent: true }),
+    (product, color, qty, size = '') =>
+      addToCart(product, color, qty, { openDrawer: true, silent: true, size }),
     [addToCart],
   )
 
@@ -907,12 +981,12 @@ export default function App() {
     (product) => {
       if (!product) return
       if (!canShop) {
-        promptShopAccess('membelikan hadiah dari wishlist')
+        promptShopAccess(t('membelikan hadiah dari wishlist'))
         return
       }
       addToCart(product, product.colors[0].name, 1, { openDrawer: true, silent: true })
     },
-    [canShop, promptShopAccess, addToCart],
+    [canShop, promptShopAccess, addToCart, t],
   )
 
   const handleGiftAutoAdd = useCallback(
@@ -933,7 +1007,7 @@ export default function App() {
   const handleOrderPlaced = useCallback(
     async (payload) => {
       if (!canShop) {
-        return { ok: false, error: 'Hanya akun User yang dapat membuat pesanan.' }
+        return { ok: false, error: t('Hanya akun User yang dapat membuat pesanan.') }
       }
       try {
         const data = await api.post('/api/orders', payload)
@@ -958,18 +1032,18 @@ export default function App() {
         }
         return {
           ok: false,
-          error: error.message || 'Pesanan tidak dapat dibuat. Silakan coba lagi.',
+          error: error.message || t('Pesanan tidak dapat dibuat. Silakan coba lagi.'),
           errors: error?.data?.errors && typeof error.data.errors === 'object' ? error.data.errors : null,
           code: error?.data?.code || null,
         }
       }
     },
-    [canShop, userId, setCart, catalog, fetchOrders, fetchNotifications],
+    [canShop, userId, setCart, catalog, fetchOrders, fetchNotifications, t],
   )
 
   const handleCancelOrder = useCallback(
     async (orderId) => {
-      if (!canShop || !orderId) return { ok: false, error: 'Pesanan tidak ditemukan.' }
+      if (!canShop || !orderId) return { ok: false, error: t('Pesanan tidak ditemukan.') }
       try {
         const data = await api.post(`/api/orders/${encodeURIComponent(orderId)}/cancel`)
         const updated = data.order
@@ -984,11 +1058,13 @@ export default function App() {
         catalog.refresh().catch(() => {})
         fetchNotifications({ silent: true })
         showToast(
-          `Pesanan ${updated.id} dibatalkan. Stok produk telah dikembalikan dan paspor produk terkait dinonaktifkan.`,
+          t('Pesanan {id} dibatalkan. Stok produk telah dikembalikan dan paspor produk terkait dinonaktifkan.', {
+            id: updated.id,
+          }),
         )
         return { ok: true, order: updated }
       } catch (error) {
-        const message = error.message || 'Pesanan tidak dapat dibatalkan.'
+        const message = error.message || t('Pesanan tidak dapat dibatalkan.')
         // Status mungkin baru diubah Admin (mis. sudah Dikemas) — sinkronkan ulang.
         if (error?.status === 409 || error?.status === 404) {
           fetchOrders()
@@ -998,7 +1074,7 @@ export default function App() {
         return { ok: false, error: message }
       }
     },
-    [canShop, userId, catalog, fetchOrders, fetchNotifications, showToast],
+    [canShop, userId, catalog, fetchOrders, fetchNotifications, showToast, t],
   )
 
   const handleContinueShopping = useCallback(() => {
@@ -1161,7 +1237,7 @@ export default function App() {
           }
         }}
       >
-        Lewati ke konten utama
+        {t('Lewati ke konten utama')}
       </a>
 
       <Header
@@ -1181,6 +1257,15 @@ export default function App() {
       </main>
 
       <Footer onOpenInfo={openInfo} onLogoClick={handleLogoClick} />
+
+      <BottomNav
+        route={route}
+        role={role}
+        cartCount={cartCount}
+        wishlistCount={wishlistCount}
+        unreadCount={unreadCount}
+        onOpen={togglePanel}
+      />
 
       {/* ── Overlays ─────────────────────────────────────────── */}
       {panel === 'menu' ? (

@@ -7,13 +7,16 @@ import './styles.css'
 import App from './App'
 import { AuthProvider } from './context/AuthContext'
 import { CatalogProvider } from './context/CatalogContext'
+import { I18nProvider } from './context/I18nContext'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <AuthProvider>
-      <CatalogProvider>
-        <App />
-      </CatalogProvider>
-    </AuthProvider>
+    <I18nProvider>
+      <AuthProvider>
+        <CatalogProvider>
+          <App />
+        </CatalogProvider>
+      </AuthProvider>
+    </I18nProvider>
   </StrictMode>,
 )

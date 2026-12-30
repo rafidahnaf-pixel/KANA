@@ -1,8 +1,10 @@
 import { ArrowUpRight } from 'lucide-react'
 import Reveal from './Reveal'
 import { JOURNAL_ARTICLES } from '../data/content'
+import { useI18n } from '../context/I18nContext'
 
 function JournalCard({ article, onOpen, delay = 0 }) {
+  const { t } = useI18n()
   return (
     <Reveal as="article" className="journal-card" delay={delay}>
       <div className="journal-card__media">
@@ -10,27 +12,27 @@ function JournalCard({ article, onOpen, delay = 0 }) {
           type="button"
           className="journal-card__media-btn"
           onClick={() => onOpen(article)}
-          aria-label={`Baca artikel: ${article.title}`}
+          aria-label={t('Baca artikel: {title}', { title: t(article.title) })}
           tabIndex={-1}
         >
           <img src={article.image} alt={article.title} loading="lazy" decoding="async" />
         </button>
-        <span className="journal-card__tag">{article.category}</span>
+        <span className="journal-card__tag">{t(article.category)}</span>
       </div>
       <div className="journal-card__body">
         <div className="journal-card__meta">
-          <span>{article.date}</span>
+          <span>{t(article.date)}</span>
           <span aria-hidden="true">·</span>
-          <span>{article.readTime} baca</span>
+          <span>{t('{n} baca', { n: article.readTime })}</span>
         </div>
         <h3 className="journal-card__title">
           <button type="button" onClick={() => onOpen(article)}>
-            {article.title}
+            {t(article.title)}
           </button>
         </h3>
-        <p className="journal-card__excerpt">{article.excerpt}</p>
+        <p className="journal-card__excerpt">{t(article.excerpt)}</p>
         <button type="button" className="link-arrow journal-card__more" onClick={() => onOpen(article)}>
-          Baca artikel
+          {t('Baca artikel')}
           <ArrowUpRight size={16} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
@@ -39,6 +41,7 @@ function JournalCard({ article, onOpen, delay = 0 }) {
 }
 
 export default function Journal({ onOpenArticle, onOpenInfo }) {
+  const { t } = useI18n()
   const [featured, ...rest] = JOURNAL_ARTICLES
 
   return (
@@ -46,15 +49,15 @@ export default function Journal({ onOpenArticle, onOpenInfo }) {
       <div className="journal-page__hero">
         <div className="container">
           <nav className="breadcrumb" aria-label="Breadcrumb">
-            <a href="#/">Beranda</a>
+            <a href="#/">{t('Beranda')}</a>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">Jurnal</span>
+            <span aria-current="page">{t('Jurnal')}</span>
           </nav>
           <div className="journal-page__hero-row">
             <div>
-              <span className="eyebrow">Jurnal KANA</span>
+              <span className="eyebrow">{t('Jurnal KANA')}</span>
               <h1 className="shop__title">
-                Catatan tentang gaya, <em>bahan, dan waktu.</em>
+                {t('Catatan tentang gaya,')} <em>{t('bahan, dan waktu.')}</em>
               </h1>
             </div>
             <p className="shop__desc">
@@ -68,19 +71,19 @@ export default function Journal({ onOpenArticle, onOpenInfo }) {
       <div className="container journal-page__content">
         <Reveal as="article" className="journal-featured">
           <div className="journal-featured__media">
-            <img src={featured.image} alt={featured.title} decoding="async" />
+            <img src={featured.image} alt={t(featured.title)} decoding="async" />
           </div>
           <div className="journal-featured__body">
             <div className="journal-card__meta">
-              <span className="journal-featured__tag">{featured.category}</span>
-              <span>{featured.date}</span>
+              <span className="journal-featured__tag">{t(featured.category)}</span>
+              <span>{t(featured.date)}</span>
               <span aria-hidden="true">·</span>
-              <span>{featured.readTime} baca</span>
+              <span>{t('{n} baca', { n: featured.readTime })}</span>
             </div>
-            <h2>{featured.title}</h2>
-            <p>{featured.excerpt}</p>
+            <h2>{t(featured.title)}</h2>
+            <p>{t(featured.excerpt)}</p>
             <button type="button" className="btn btn--primary" onClick={() => onOpenArticle(featured)}>
-              Baca Artikel
+              {t('Baca Artikel')}
               <ArrowUpRight size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
           </div>
@@ -88,9 +91,9 @@ export default function Journal({ onOpenArticle, onOpenInfo }) {
 
         <div className="section-head journal-page__grid-head">
           <Reveal className="section-head__main">
-            <span className="eyebrow">Artikel Lainnya</span>
+            <span className="eyebrow">{t('Artikel Lainnya')}</span>
             <h2 className="section-title">
-              Untuk dibaca <em>perlahan.</em>
+              {t('Untuk dibaca')} <em>{t('perlahan.')}</em>
             </h2>
           </Reveal>
         </div>
@@ -103,16 +106,16 @@ export default function Journal({ onOpenArticle, onOpenInfo }) {
 
         <Reveal className="journal-page__cta">
           <div>
-            <span className="eyebrow eyebrow--light">Masih ada pertanyaan?</span>
-            <h2>Tim kami siap membantu memilih.</h2>
+            <span className="eyebrow eyebrow--light">{t('Masih ada pertanyaan?')}</span>
+            <h2>{t('Tim kami siap membantu memilih.')}</h2>
           </div>
           <div className="journal-page__cta-actions">
             <a href="#/shop" className="btn btn--light">
-              Jelajahi Koleksi
+              {t('Jelajahi Koleksi')}
               <ArrowUpRight size={17} strokeWidth={1.8} aria-hidden="true" />
             </a>
             <button type="button" className="btn btn--ghost-light" onClick={() => onOpenInfo('contact')}>
-              Hubungi Kami
+              {t('Hubungi Kami')}
             </button>
           </div>
         </Reveal>

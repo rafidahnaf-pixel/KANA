@@ -86,7 +86,20 @@ const SCHEMA = `
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     share_token TEXT,
-    share_enabled INTEGER NOT NULL DEFAULT 0
+    share_enabled INTEGER NOT NULL DEFAULT 0,
+    promo_code TEXT NOT NULL DEFAULT '',
+    promo_label TEXT NOT NULL DEFAULT '',
+    discount INTEGER NOT NULL DEFAULT 0,
+    shipping_discount INTEGER NOT NULL DEFAULT 0,
+    payment_status TEXT NOT NULL DEFAULT 'pending',
+    payment_code TEXT NOT NULL DEFAULT '',
+    paid_at TEXT,
+    tracking_number TEXT NOT NULL DEFAULT '',
+    courier TEXT NOT NULL DEFAULT '',
+    courier_label TEXT NOT NULL DEFAULT '',
+    shipping_zone TEXT NOT NULL DEFAULT '',
+    weight_grams INTEGER NOT NULL DEFAULT 0,
+    shipped_at TEXT
   );
 
   CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders(user_id, created_at DESC);
@@ -171,21 +184,92 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_passports_user ON passports(user_id, purchased_at DESC);
   CREATE INDEX IF NOT EXISTS idx_passports_order ON passports(order_id);
+
+  CREATE TABLE IF NOT EXISTS product_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '',
+    size TEXT NOT NULL DEFAULT '',
+    photos_json TEXT NOT NULL DEFAULT '[]',
+    verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (product_id, user_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_product_reviews_product ON product_reviews(product_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS product_review_stats (
+    product_id TEXT PRIMARY KEY,
+    base_rating REAL NOT NULL DEFAULT 0,
+    base_reviews INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS message_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id TEXT NOT NULL DEFAULT '',
+    channel TEXT NOT NULL CHECK (channel IN ('email', 'whatsapp')),
+    template TEXT NOT NULL DEFAULT '',
+    recipient TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL,
+    subject_en TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    body_en TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'sent',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_message_outbox_user ON message_outbox(user_id, id DESC);
 `
 
 /* Basis data lama (sebelum fitur tautan lacak) belum memiliki kolom berbagi pesanan. */
 function migrateLegacyTables(db) {
   const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map((column) => column.name))
   if (!orderColumns.has('share_token')) db.exec('ALTER TABLE orders ADD COLUMN share_token TEXT')
-  if (!orderColumns.has('share_enabled')) {
-    db.exec('ALTER TABLE orders ADD COLUMN share_enabled INTEGER NOT NULL DEFAULT 0')
-  }
+  const orderMigrations = [
+    ['share_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+    ['promo_code', "TEXT NOT NULL DEFAULT ''"],
+    ['promo_label', "TEXT NOT NULL DEFAULT ''"],
+    ['discount', 'INTEGER NOT NULL DEFAULT 0'],
+    ['shipping_discount', 'INTEGER NOT NULL DEFAULT 0'],
+    ['payment_status', "TEXT NOT NULL DEFAULT 'pending'"],
+    ['payment_code', "TEXT NOT NULL DEFAULT ''"],
+    ['paid_at', 'TEXT'],
+    ['tracking_number', "TEXT NOT NULL DEFAULT ''"],
+    ['courier', "TEXT NOT NULL DEFAULT ''"],
+    ['courier_label', "TEXT NOT NULL DEFAULT ''"],
+    ['shipping_zone', "TEXT NOT NULL DEFAULT ''"],
+    ['weight_grams', 'INTEGER NOT NULL DEFAULT 0'],
+    ['shipped_at', 'TEXT'],
+  ]
+  orderMigrations.forEach(([column, definition]) => {
+    if (!orderColumns.has(column)) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${column} ${definition}`)
+    }
+  })
   const profileColumns = new Set(
     db.prepare('PRAGMA table_info(user_profiles)').all().map((column) => column.name),
   )
   if (!profileColumns.has('address_json')) {
     db.exec("ALTER TABLE user_profiles ADD COLUMN address_json TEXT NOT NULL DEFAULT '{}'")
   }
+  const outboxColumns = new Set(
+    db.prepare('PRAGMA table_info(message_outbox)').all().map((column) => column.name),
+  )
+  const outboxMigrations = [
+    ['subject_en', "TEXT NOT NULL DEFAULT ''"],
+    ['body_en', "TEXT NOT NULL DEFAULT ''"],
+  ]
+  outboxMigrations.forEach(([column, definition]) => {
+    if (!outboxColumns.has(column)) {
+      db.exec(`ALTER TABLE message_outbox ADD COLUMN ${column} ${definition}`)
+    }
+  })
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_share_token ON orders(share_token) WHERE share_token IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS idx_gift_wishlists_token ON gift_wishlists(token)')
 }
@@ -392,6 +476,19 @@ export function serializeOrder(
     isGift: Boolean(row.is_gift),
     giftNote: row.gift_note || '',
     estimatedDelivery: row.estimated_delivery,
+    promoCode: row.promo_code || '',
+    promoLabel: row.promo_label || '',
+    discount: Number(row.discount) || 0,
+    shippingDiscount: Number(row.shipping_discount) || 0,
+    paymentStatus: row.payment_status || 'pending',
+    paymentCode: row.payment_code || '',
+    paidAt: row.paid_at || null,
+    trackingNumber: row.tracking_number || '',
+    courier: row.courier || '',
+    courierLabel: row.courier_label || '',
+    shippingZone: row.shipping_zone || '',
+    weightGrams: Number(row.weight_grams) || 0,
+    shippedAt: row.shipped_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

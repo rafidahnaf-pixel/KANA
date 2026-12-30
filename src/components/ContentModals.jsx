@@ -1,9 +1,11 @@
 import { ArrowLeft, ArrowUpRight, X } from 'lucide-react'
 import { useEscape, useFocusTrap } from '../hooks'
+import { useI18n } from '../context/I18nContext'
 
 export function ArticleModal({ article, onClose }) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
+  const { t } = useI18n()
 
   return (
     <div className="modal-root modal-root--article">
@@ -20,7 +22,7 @@ export function ArticleModal({ article, onClose }) {
           type="button"
           className="overlay-close overlay-close--float"
           onClick={onClose}
-          aria-label="Tutup artikel"
+          aria-label={t('Tutup artikel')}
           data-autofocus
         >
           <X size={21} strokeWidth={1.8} aria-hidden="true" />
@@ -33,39 +35,39 @@ export function ArticleModal({ article, onClose }) {
 
           <div className="article-modal__content">
             <span className="eyebrow">
-              Jurnal KANA — {article.category}
+              {t('Jurnal KANA')} — {t(article.category)}
             </span>
             <h2 id="article-modal-title" className="article-modal__title">
-              {article.title}
+              {t(article.title)}
             </h2>
             <div className="article-modal__meta">
-              <span>{article.date}</span>
+              <span>{t(article.date)}</span>
               <span aria-hidden="true">·</span>
-              <span>{article.readTime} baca</span>
+              <span>{t('{n} baca', { n: article.readTime })}</span>
               <span aria-hidden="true">·</span>
-              <span>Oleh Tim Studio KANA</span>
+              <span>{t('Oleh Tim Studio KANA')}</span>
             </div>
 
             <div className="article-modal__body">
-              <p className="article-modal__lead">{article.excerpt}</p>
+              <p className="article-modal__lead">{t(article.excerpt)}</p>
               {article.content.map((block, index) => {
                 if (block.type === 'h') {
                   return (
                     <h3 key={index} className="article-modal__heading">
-                      {block.text}
+                      {t(block.text)}
                     </h3>
                   )
                 }
                 if (block.type === 'quote') {
                   return (
                     <blockquote key={index} className="article-modal__quote">
-                      &ldquo;{block.text}&rdquo;
+                      &ldquo;{t(block.text)}&rdquo;
                     </blockquote>
                   )
                 }
                 return (
                   <p key={index} className="article-modal__paragraph">
-                    {block.text}
+                    {t(block.text)}
                   </p>
                 )
               })}
@@ -74,10 +76,10 @@ export function ArticleModal({ article, onClose }) {
             <div className="article-modal__footer">
               <button type="button" className="btn btn--outline" onClick={onClose}>
                 <ArrowLeft size={17} strokeWidth={1.8} aria-hidden="true" />
-                Kembali ke Jurnal
+                {t('Kembali ke Jurnal')}
               </button>
               <a href="#/shop" className="btn btn--primary" onClick={onClose}>
-                Jelajahi Koleksi
+                {t('Jelajahi Koleksi')}
                 <ArrowUpRight size={17} strokeWidth={1.8} aria-hidden="true" />
               </a>
             </div>
@@ -91,6 +93,7 @@ export function ArticleModal({ article, onClose }) {
 export function InfoModal({ page, onClose }) {
   useEscape(onClose)
   const trapRef = useFocusTrap(true)
+  const { t } = useI18n()
 
   return (
     <div className="modal-root modal-root--info">
@@ -105,14 +108,14 @@ export function InfoModal({ page, onClose }) {
       >
         <header className="info-modal__head">
           <div>
-            <span className="eyebrow">{page.eyebrow}</span>
-            <h2 id="info-modal-title">{page.title}</h2>
+            <span className="eyebrow">{t(page.eyebrow)}</span>
+            <h2 id="info-modal-title">{t(page.title)}</h2>
           </div>
           <button
             type="button"
             className="overlay-close"
             onClick={onClose}
-            aria-label="Tutup informasi"
+            aria-label={t('Tutup informasi')}
             data-autofocus
           >
             <X size={21} strokeWidth={1.8} aria-hidden="true" />
@@ -124,19 +127,19 @@ export function InfoModal({ page, onClose }) {
             <section key={section.heading} className="info-modal__section">
               <h3>
                 <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                {section.heading}
+                {t(section.heading)}
               </h3>
               {section.body.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
+                <p key={paragraph}>{t(paragraph)}</p>
               ))}
             </section>
           ))}
         </div>
 
         <footer className="info-modal__foot">
-          <span>Terakhir diperbarui: Desember 2026</span>
+          <span>{t('Terakhir diperbarui: Desember 2026')}</span>
           <button type="button" className="btn btn--outline btn--sm" onClick={onClose}>
-            Tutup
+            {t('Tutup')}
           </button>
         </footer>
       </div>

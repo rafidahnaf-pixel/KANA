@@ -17,11 +17,13 @@ import {
 import Logo from './Logo'
 import { navigate } from '../hooks'
 import { DEMO_ACCOUNTS, postAuthDestination, useAuth } from '../context/AuthContext'
+import { useI18n } from '../context/I18nContext'
 import { classNames } from '../lib/utils'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 function AuthArt({ variant }) {
+  const { t } = useI18n()
   const image = variant === 'register' ? '/images/flatlay.jpg' : '/images/street-style.jpg'
   return (
     <aside className="auth__art" aria-hidden="true">
@@ -36,25 +38,25 @@ function AuthArt({ variant }) {
           KANA — Atelier Aksesori
         </span>
         <p className="auth__art-title">
-          Aksesori untuk <em>kehidupan yang diperhatikan.</em>
+          {t('Aksesori untuk')} <em>{t('kehidupan yang diperhatikan.')}</em>
         </p>
         <ul className="auth__art-list">
           <li>
             <UserRound size={16} strokeWidth={1.8} />
             <span>
-              <strong>User</strong> — belanja, wishlist, dan checkout
+              <strong>User</strong> — {t('belanja, wishlist, dan checkout')}
             </span>
           </li>
           <li>
             <ShieldCheck size={16} strokeWidth={1.8} />
             <span>
-              <strong>Admin</strong> — mengelola katalog dan memproses pesanan
+              <strong>Admin</strong> — {t('mengelola katalog dan memproses pesanan')}
             </span>
           </li>
           <li>
             <Eye size={16} strokeWidth={1.8} />
             <span>
-              <strong>Tamu</strong> — menjelajah dan melihat koleksi saja
+              <strong>{t('Tamu')}</strong> — {t('menjelajah dan melihat koleksi saja')}
             </span>
           </li>
         </ul>
@@ -74,12 +76,13 @@ function TextField({
   children,
   ...inputProps
 }) {
+  const { t } = useI18n()
   const hasError = Boolean(error) || invalid
   return (
     <div className={classNames('field auth-field', hasError && 'has-error')}>
       <label htmlFor={id}>
         {label}
-        {optional ? <span className="field__optional"> (opsional)</span> : null}
+        {optional ? <span className="field__optional"> ({t('opsional')})</span> : null}
       </label>
       <div className="auth-input">
         {Icon ? <Icon size={17} strokeWidth={1.7} aria-hidden="true" /> : null}
@@ -102,6 +105,7 @@ function TextField({
 }
 
 function PasswordField({ id, label, error, invalid = false, describedBy, ...inputProps }) {
+  const { t } = useI18n()
   const [visible, setVisible] = useState(false)
   const hasError = Boolean(error) || invalid
   return (
@@ -119,7 +123,7 @@ function PasswordField({ id, label, error, invalid = false, describedBy, ...inpu
         type="button"
         className="auth-reveal"
         onClick={() => setVisible((value) => !value)}
-        aria-label={visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+        aria-label={visible ? t('Sembunyikan kata sandi') : t('Tampilkan kata sandi')}
         aria-pressed={visible}
       >
         {visible ? (
@@ -142,6 +146,7 @@ function DemoIcon({ role }) {
 
 export function LoginPage({ route }) {
   const { user, login } = useAuth()
+  const { t } = useI18n()
   const nextParam = route.params.get('next') || ''
   const formRef = useRef(null)
   const [form, setForm] = useState({ email: '', password: '' })
@@ -184,11 +189,11 @@ export function LoginPage({ route }) {
     if (submitting) return
     const email = form.email.trim().toLowerCase()
     const nextErrors = {}
-    if (!email) nextErrors.email = 'Email wajib diisi.'
+    if (!email) nextErrors.email = t('Email wajib diisi.')
     else if (!EMAIL_PATTERN.test(email)) {
-      nextErrors.email = 'Masukkan alamat email yang valid, contoh: nama@email.com.'
+      nextErrors.email = t('Masukkan alamat email yang valid, contoh: nama@email.com.')
     }
-    if (!form.password) nextErrors.password = 'Kata sandi wajib diisi.'
+    if (!form.password) nextErrors.password = t('Kata sandi wajib diisi.')
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
@@ -202,7 +207,7 @@ export function LoginPage({ route }) {
     const result = await login({ email, password: form.password })
     if (!result.ok) {
       setSubmitting(false)
-      setFormError(result.error || 'Tidak dapat masuk. Silakan coba lagi.')
+      setFormError(result.error || t('Tidak dapat masuk. Silakan coba lagi.'))
       setFilledRole('')
       focusField('login-password')
     }
@@ -226,13 +231,13 @@ export function LoginPage({ route }) {
 
           <div className="auth__panel">
             <div className="auth__panel-inner">
-              <span className="eyebrow">Masuk ke Akun</span>
+              <span className="eyebrow">{t('Masuk ke Akun')}</span>
               <h1 className="auth__title">
-                Selamat datang <em>kembali.</em>
+                {t('Selamat datang')} <em>{t('kembali.')}</em>
               </h1>
               <p className="auth__lead">
-                Masuk sebagai <strong>User</strong> untuk berbelanja dan memantau pesanan, atau
-                sebagai <strong>Admin</strong> untuk mengelola katalog sekaligus memproses pesanan.
+                {t('Masuk sebagai')} <strong>User</strong> {t('untuk berbelanja dan memantau pesanan, atau sebagai')}{' '}
+                <strong>Admin</strong> {t('untuk mengelola katalog sekaligus memproses pesanan.')}
               </p>
 
               <form className="auth__form" onSubmit={handleSubmit} noValidate ref={formRef}>
@@ -246,19 +251,19 @@ export function LoginPage({ route }) {
                   placeholder="nama@email.com"
                   value={form.email}
                   onChange={(event) => updateField('email', event.target.value)}
-                  error={errors.email}
+                  error={errors.email ? t(errors.email) : ''}
                   invalid={credentialError}
                   describedBy={credentialError ? 'login-error' : undefined}
                 />
 
                 <PasswordField
                   id="login-password"
-                  label="Kata sandi"
+                  label={t('Kata sandi')}
                   autoComplete="current-password"
-                  placeholder="Masukkan kata sandi"
+                  placeholder={t('Masukkan kata sandi')}
                   value={form.password}
                   onChange={(event) => updateField('password', event.target.value)}
-                  error={errors.password}
+                  error={errors.password ? t(errors.password) : ''}
                   invalid={credentialError}
                   describedBy={credentialError ? 'login-error' : undefined}
                 />
@@ -266,12 +271,12 @@ export function LoginPage({ route }) {
                 {formError ? (
                   <div className="auth-alert" id="login-error" role="alert">
                     <AlertCircle size={18} strokeWidth={1.9} aria-hidden="true" />
-                    <span>{formError}</span>
+                    <span>{t(formError)}</span>
                   </div>
                 ) : null}
 
                 <button type="submit" className="btn btn--primary btn--lg auth__submit" disabled={submitting}>
-                  <span>{submitting ? 'Memeriksa…' : 'Masuk'}</span>
+                  <span>{submitting ? t('Memeriksa…') : t('Masuk')}</span>
                   <ArrowRight size={18} strokeWidth={1.8} aria-hidden="true" />
                 </button>
               </form>
@@ -279,9 +284,9 @@ export function LoginPage({ route }) {
               <section className="auth-demo" aria-labelledby="auth-demo-title">
                 <div className="auth-demo__head">
                   <h2 id="auth-demo-title" className="auth-demo__title">
-                    Coba akun demo
+                    {t('Coba akun demo')}
                   </h2>
-                  <span className="auth-demo__hint">Klik untuk mengisi formulir</span>
+                  <span className="auth-demo__hint">{t('Klik untuk mengisi formulir')}</span>
                 </div>
                 <div className="auth-demo__grid">
                   {DEMO_ACCOUNTS.map((account) => (
@@ -294,7 +299,7 @@ export function LoginPage({ route }) {
                         filledRole === account.role && 'is-filled',
                       )}
                       onClick={() => fillDemo(account)}
-                      aria-label={`Isi formulir dengan akun demo ${account.label}: ${account.email}`}
+                      aria-label={t('Isi formulir dengan akun demo {role}: {email}', { role: account.label, email: account.email })}
                     >
                       <span className="demo-account__top">
                         <span className="demo-account__icon" aria-hidden="true">
@@ -307,7 +312,7 @@ export function LoginPage({ route }) {
                           </span>
                         ) : null}
                       </span>
-                      <span className="demo-account__desc">{account.description}</span>
+                      <span className="demo-account__desc">{t(account.description)}</span>
                       <span className="demo-account__cred">
                         <span>{account.email}</span>
                         <span>{account.password}</span>
@@ -317,21 +322,21 @@ export function LoginPage({ route }) {
                 </div>
                 <p className="auth-demo__status" aria-live="polite">
                   {filledRole
-                    ? `Akun demo ${DEMO_ACCOUNTS.find((item) => item.role === filledRole)?.label} sudah diisi — tekan “Masuk” untuk melanjutkan.`
-                    : 'Ingin mencoba sebagai admin? Pilih kartu Admin di atas.'}
+                    ? t('Akun demo {role} sudah diisi — tekan “Masuk” untuk melanjutkan.', {
+                        role: DEMO_ACCOUNTS.find((item) => item.role === filledRole)?.label,
+                      })
+                    : t('Ingin mencoba sebagai admin? Pilih kartu Admin di atas.')}
                 </p>
               </section>
 
               <p className="auth__switch">
-                Belum punya akun? <a href={registerHref}>Daftar sekarang</a>
+                {t('Belum punya akun?')} <a href={registerHref}>{t('Daftar sekarang')}</a>
               </p>
 
               <div className="auth__note">
                 <Info size={15} strokeWidth={1.8} aria-hidden="true" />
                 <p>
-                  Akun demo terdaftar di database backend KANA. Kata sandi disimpan sebagai hash
-                  scrypt, dan sesi masuk memakai cookie HttpOnly. Ini tetap purwarupa — jangan
-                  gunakan kata sandi asli atau data pribadi sungguhan.
+                  {t('Akun demo terdaftar di database backend KANA. Kata sandi disimpan sebagai hash scrypt, dan sesi masuk memakai cookie HttpOnly. Ini tetap purwarupa — jangan gunakan kata sandi asli atau data pribadi sungguhan.')}
                 </p>
               </div>
             </div>
@@ -349,6 +354,7 @@ const PASSWORD_RULES = [
 
 export function RegisterPage({ route }) {
   const { user, register } = useAuth()
+  const { t } = useI18n()
   const nextParam = route.params.get('next') || ''
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', confirmPassword: '' })
   const [errors, setErrors] = useState({})
@@ -381,7 +387,7 @@ export function RegisterPage({ route }) {
     setFormError('')
     const result = await register({ ...form })
     if (!result.ok) {
-      const nextErrors = result.errors || { form: 'Pendaftaran tidak dapat diproses. Silakan coba lagi.' }
+      const nextErrors = result.errors || { form: t('Pendaftaran tidak dapat diproses. Silakan coba lagi.') }
       setSubmitting(false)
       setErrors(nextErrors)
       if (nextErrors.form) setFormError(nextErrors.form)
@@ -421,13 +427,13 @@ export function RegisterPage({ route }) {
 
           <div className="auth__panel">
             <div className="auth__panel-inner">
-              <span className="eyebrow">Buat Akun</span>
+              <span className="eyebrow">{t('Buat Akun')}</span>
               <h1 className="auth__title">
-                Mulai koleksi <em>Anda.</em>
+                {t('Mulai koleksi')} <em>{t('Anda.')}</em>
               </h1>
               <p className="auth__lead">
-                Daftar sebagai <strong>User</strong> untuk menyimpan wishlist, menambah produk ke
-                tas, dan menyelesaikan checkout. Akun baru selalu memiliki peran User.
+                {t('Daftar sebagai')} <strong>User</strong>{' '}
+                {t('untuk menyimpan wishlist, menambah produk ke tas, dan menyelesaikan checkout. Akun baru selalu memiliki peran User.')}
               </p>
 
               <form className="auth__form" onSubmit={handleSubmit} noValidate>
@@ -435,14 +441,14 @@ export function RegisterPage({ route }) {
                   <div className="field--full">
                     <TextField
                       id="reg-name"
-                      label="Nama lengkap"
+                      label={t('Nama lengkap')}
                       icon={UserRound}
                       type="text"
                       autoComplete="name"
-                      placeholder="Contoh: Rani Kusuma"
+                      placeholder={t('Contoh: Rani Kusuma')}
                       value={form.name}
                       onChange={(event) => updateField('name', event.target.value)}
-                      error={errors.name}
+                      error={errors.name ? t(errors.name) : ''}
                     />
                   </div>
                   <TextField
@@ -455,11 +461,11 @@ export function RegisterPage({ route }) {
                     placeholder="nama@email.com"
                     value={form.email}
                     onChange={(event) => updateField('email', event.target.value)}
-                    error={errors.email}
+                    error={errors.email ? t(errors.email) : ''}
                   />
                   <TextField
                     id="reg-phone"
-                    label="Nomor telepon"
+                    label={t('Nomor telepon')}
                     icon={Phone}
                     optional
                     type="tel"
@@ -468,29 +474,29 @@ export function RegisterPage({ route }) {
                     placeholder="0812-3456-7890"
                     value={form.phone}
                     onChange={(event) => updateField('phone', event.target.value)}
-                    error={errors.phone}
+                    error={errors.phone ? t(errors.phone) : ''}
                   />
                   <PasswordField
                     id="reg-password"
-                    label="Kata sandi"
+                    label={t('Kata sandi')}
                     autoComplete="new-password"
-                    placeholder="Min. 8 karakter"
+                    placeholder={t('Min. 8 karakter')}
                     value={form.password}
                     onChange={(event) => updateField('password', event.target.value)}
-                    error={errors.password}
+                    error={errors.password ? t(errors.password) : ''}
                   />
                   <PasswordField
                     id="reg-confirm"
-                    label="Ulangi kata sandi"
+                    label={t('Ulangi kata sandi')}
                     autoComplete="new-password"
-                    placeholder="Ketik ulang kata sandi"
+                    placeholder={t('Ketik ulang kata sandi')}
                     value={form.confirmPassword}
                     onChange={(event) => updateField('confirmPassword', event.target.value)}
-                    error={errors.confirmPassword}
+                    error={errors.confirmPassword ? t(errors.confirmPassword) : ''}
                   />
                 </div>
 
-                <ul className="password-rules" aria-label="Syarat kata sandi">
+                <ul className="password-rules" aria-label={t('Syarat kata sandi')}>
                   {PASSWORD_RULES.map((rule) => {
                     const passed = rule.test(passwordValue)
                     return (
@@ -498,8 +504,8 @@ export function RegisterPage({ route }) {
                         <span className="password-rule__dot" aria-hidden="true">
                           {passed ? <Check size={11} strokeWidth={2.6} /> : null}
                         </span>
-                        {rule.label}
-                        <span className="sr-only">{passed ? ' — terpenuhi' : ' — belum terpenuhi'}</span>
+                        {t(rule.label)}
+                        <span className="sr-only">{passed ? ` — ${t('terpenuhi')}` : ` — ${t('belum terpenuhi')}`}</span>
                       </li>
                     )
                   })}
@@ -508,29 +514,27 @@ export function RegisterPage({ route }) {
                 {formError ? (
                   <div className="auth-alert" id="reg-form-error" role="alert" tabIndex={-1}>
                     <AlertCircle size={18} strokeWidth={1.9} aria-hidden="true" />
-                    <span>{formError}</span>
+                    <span>{t(formError)}</span>
                   </div>
                 ) : null}
 
                 <button type="submit" className="btn btn--primary btn--lg auth__submit" disabled={submitting}>
                   <UserPlus size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{submitting ? 'Membuat akun…' : 'Daftar Sebagai User'}</span>
+                  <span>{submitting ? t('Membuat akun…') : t('Daftar Sebagai User')}</span>
                 </button>
               </form>
 
               <p className="auth__switch">
-                Sudah punya akun? <a href={loginHref}>Masuk di sini</a>
+                {t('Sudah punya akun?')} <a href={loginHref}>{t('Masuk di sini')}</a>
               </p>
               <p className="auth__switch auth__switch--muted">
-                Ingin mencoba peran Admin? Gunakan akun demo di <a href={loginHref}>halaman Masuk</a>.
+                {t('Ingin mencoba peran Admin? Gunakan akun demo di')} <a href={loginHref}>{t('halaman Masuk')}</a>.
               </p>
 
               <div className="auth__note">
                 <Info size={15} strokeWidth={1.8} aria-hidden="true" />
                 <p>
-                  Akun baru disimpan di database backend KANA dengan kata sandi ter-hash (scrypt),
-                  lalu Anda langsung masuk sebagai User. Ini purwarupa — jangan gunakan kata sandi
-                  asli.
+                  {t('Akun baru disimpan di database backend KANA dengan kata sandi ter-hash (scrypt), lalu Anda langsung masuk sebagai User. Ini purwarupa — jangan gunakan kata sandi asli.')}
                 </p>
               </div>
             </div>

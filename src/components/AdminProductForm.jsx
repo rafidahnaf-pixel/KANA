@@ -14,6 +14,7 @@ import { CATEGORIES, IMAGE_LIBRARY } from '../data/products'
 import { useCatalog } from '../context/CatalogContext'
 import { classNames, formatIDR } from '../lib/utils'
 import { useEscape, useFocusTrap } from '../hooks'
+import { useI18n } from '../context/I18nContext'
 
 const FALLBACK_HEXES = ['#1c1a17', '#b0613c', '#3f6a4f', '#2f4a63', '#c9a227', '#7a4b3a']
 const HEX_PATTERN = /^#[0-9a-f]{6}$/i
@@ -91,23 +92,24 @@ function buildInitialForm(product) {
 }
 
 function AdminField({ id, label, error, optional = false, hint, aside, className, children }) {
+  const { t } = useI18n()
   return (
     <div className={classNames('field admin-field', error && 'has-error', className)}>
       <div className="admin-field__label">
         <label htmlFor={id}>
-          {label}
-          {optional ? <span className="field__optional"> (opsional)</span> : null}
+          {t(label)}
+          {optional ? <span className="field__optional"> ({t('opsional')})</span> : null}
         </label>
         {aside ? <span className="admin-field__aside">{aside}</span> : null}
       </div>
       {children}
       {error ? (
         <p className="field__error" id={`${id}-error`} role="alert">
-          {error}
+          {t(error)}
         </p>
       ) : hint ? (
         <p className="field__hint" id={`${id}-hint`}>
-          {hint}
+          {t(hint)}
         </p>
       ) : null}
     </div>
@@ -115,11 +117,12 @@ function AdminField({ id, label, error, optional = false, hint, aside, className
 }
 
 function FormSection({ id, title, description, children }) {
+  const { t } = useI18n()
   return (
     <section className="admin-section" aria-labelledby={id}>
       <div className="admin-section__head">
-        <h3 id={id}>{title}</h3>
-        <p>{description}</p>
+        <h3 id={id}>{t(title)}</h3>
+        <p>{t(description)}</p>
       </div>
       {children}
     </section>
@@ -128,6 +131,7 @@ function FormSection({ id, title, description, children }) {
 
 export default function AdminProductForm({ mode, product, onClose, onSaved }) {
   const { createProduct, updateProduct } = useCatalog()
+  const { t, isEn } = useI18n()
   const editingId = product?.id || null
   const isEdit = mode === 'edit' && Boolean(product)
   const trapRef = useFocusTrap(true)
@@ -206,7 +210,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
       const hex = FALLBACK_HEXES.find((value) => !used.has(value)) || FALLBACK_HEXES[0]
       return {
         ...previous,
-        colors: [...previous.colors, { name: `Warna ${previous.colors.length + 1}`, hex }],
+        colors: [...previous.colors, { name: t('Warna {n}', { n: previous.colors.length + 1 }), hex }],
       }
     }, ['colors'])
   }
@@ -310,7 +314,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
     setSubmitting(false)
 
     if (!result.ok) {
-      const nextErrors = result.errors || { form: 'Produk tidak dapat disimpan. Periksa kembali isian Anda.' }
+      const nextErrors = result.errors || { form: t('Produk tidak dapat disimpan. Periksa kembali isian Anda.') }
       setErrors(nextErrors)
       focusFirstError(nextErrors)
       return
@@ -336,16 +340,16 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
       >
         <header className="admin-modal__head">
           <div className="admin-modal__head-text">
-            <span className="eyebrow eyebrow--plain">{isEdit ? 'Edit Produk' : 'Produk Baru'}</span>
+            <span className="eyebrow eyebrow--plain">{isEdit ? t('Edit Produk') : t('Produk Baru')}</span>
             <h2 id="admin-modal-title" className="admin-modal__title">
-              {isEdit ? product.name : 'Tambah Produk'}
+              {isEdit ? product.name : t('Tambah Produk')}
             </h2>
           </div>
           <button
             type="button"
             className="overlay-close admin-modal__close"
             onClick={requestClose}
-            aria-label="Tutup formulir produk"
+            aria-label={t('Tutup formulir produk')}
           >
             <X size={20} strokeWidth={1.8} aria-hidden="true" />
           </button>
@@ -357,8 +361,9 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               <div className="admin-alert" id="admin-form-error" role="alert" tabIndex={-1}>
                 <AlertCircle size={18} strokeWidth={2} aria-hidden="true" />
                 <span>
-                  {errors.form ||
-                    `Periksa kembali ${errorCount} bagian yang ditandai di bawah, lalu simpan lagi.`}
+                  {errors.form
+                    ? t(errors.form)
+                    : t('Periksa kembali {n} bagian yang ditandai di bawah, lalu simpan lagi.', { n: errorCount })}
                 </span>
               </div>
             ) : null}
@@ -375,7 +380,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     type="text"
                     value={form.name}
                     onChange={(event) => setField('name', event.target.value)}
-                    placeholder="Contoh: Aria Automatic 36"
+                    placeholder={t('Contoh: Aria Automatic 36')}
                     autoComplete="off"
                     data-autofocus
                     {...a11y('name')}
@@ -391,7 +396,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                   >
                     {CATEGORIES.map((category) => (
                       <option key={category.id} value={category.id}>
-                        {category.label}
+                        {isEn && category.labelEn ? category.labelEn : category.label}
                       </option>
                     ))}
                   </select>
@@ -404,7 +409,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     onChange={(event) => setField('badge', event.target.value)}
                     {...a11y('badge')}
                   >
-                    <option value="">Tanpa label</option>
+                    <option value="">{t('Tanpa label')}</option>
                     {BADGES.map((badge) => (
                       <option key={badge} value={badge}>
                         {badge}
@@ -419,8 +424,8 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                   error={errors.price}
                   hint={
                     pricePreview
-                      ? `Tampil di toko sebagai ${pricePreview}.`
-                      : 'Hanya angka, tanpa titik atau “Rp”. Minimal Rp50.000.'
+                      ? t('Tampil di toko sebagai {price}.', { price: pricePreview })
+                      : t('Hanya angka, tanpa titik atau “Rp”. Minimal Rp50.000.')
                   }
                 >
                   <div className="admin-affix">
@@ -485,8 +490,8 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     onChange={(event) => setField('status', event.target.value)}
                     {...a11y('status')}
                   >
-                    <option value="active">Aktif — tampil di storefront</option>
-                    <option value="draft">Draft — disembunyikan dari storefront</option>
+                    <option value="active">{t('Aktif — tampil di storefront')}</option>
+                    <option value="draft">{t('Draft — disembunyikan dari storefront')}</option>
                   </select>
                 </AdminField>
 
@@ -500,8 +505,8 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     <Check size={13} strokeWidth={2.6} />
                   </span>
                   <span className="admin-check__text">
-                    <strong>Jadikan produk unggulan</strong>
-                    <span>Tampil di tab “Semua” pada bagian Paling Dicari di beranda.</span>
+                    <strong>{t('Jadikan produk unggulan')}</strong>
+                    <span>{t('Tampil di tab “Semua” pada bagian Paling Dicari di beranda.')}</span>
                   </span>
                 </label>
               </div>
@@ -525,7 +530,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     type="text"
                     value={form.tagline}
                     onChange={(event) => setField('tagline', event.target.value)}
-                    placeholder="Satu kalimat pendek yang menggambarkan karakter produk."
+                    placeholder={t('Satu kalimat pendek yang menggambarkan karakter produk.')}
                     autoComplete="off"
                     {...a11y('tagline')}
                   />
@@ -547,7 +552,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     rows={4}
                     value={form.description}
                     onChange={(event) => setField('description', event.target.value)}
-                    placeholder="Jelaskan bahan, detail desain, dan cerita di balik produk ini."
+                    placeholder={t('Jelaskan bahan, detail desain, dan cerita di balik produk ini.')}
                     {...a11y('description')}
                   />
                 </AdminField>
@@ -564,7 +569,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     rows={3}
                     value={form.care}
                     onChange={(event) => setField('care', event.target.value)}
-                    placeholder="Contoh: Bersihkan dengan kain mikrofiber kering dan simpan di kotak."
+                    placeholder={t('Contoh: Bersihkan dengan kain mikrofiber kering dan simpan di kotak.')}
                     {...a11y('care')}
                   />
                 </AdminField>
@@ -579,12 +584,12 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               <div className="color-editor">
                 {form.colors.map((color, index) => (
                   <div className="color-row" key={index}>
-                    <label className="color-row__swatch" title="Pilih warna">
+                    <label className="color-row__swatch" title={t('Pilih warna')}>
                       <input
                         type="color"
                         value={colorHex(color.hex)}
                         onChange={(event) => updateColor(index, 'hex', event.target.value)}
-                        aria-label={`Pilih kode warna untuk warna ${index + 1}`}
+                        aria-label={t('Pilih kode warna untuk warna {n}', { n: index + 1 })}
                       />
                       <span style={{ backgroundColor: colorHex(color.hex) }} aria-hidden="true" />
                     </label>
@@ -594,8 +599,8 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                       className="color-row__name"
                       value={color.name}
                       onChange={(event) => updateColor(index, 'name', event.target.value)}
-                      placeholder={`Nama warna ${index + 1}`}
-                      aria-label={`Nama warna ${index + 1}`}
+                      placeholder={t('Nama warna {n}', { n: index + 1 })}
+                      aria-label={t('Nama warna {n}', { n: index + 1 })}
                       aria-invalid={errors.colors ? true : undefined}
                       aria-describedby={errors.colors ? 'admin-colors-error' : undefined}
                     />
@@ -607,7 +612,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                       className="admin-icon-btn admin-icon-btn--plain"
                       onClick={() => removeColor(index)}
                       disabled={form.colors.length <= 1}
-                      aria-label={`Hapus warna ${index + 1}`}
+                      aria-label={t('Hapus warna {n}', { n: index + 1 })}
                     >
                       <Trash2 size={16} strokeWidth={1.7} aria-hidden="true" />
                     </button>
@@ -616,7 +621,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               </div>
               {errors.colors ? (
                 <p className="field__error" id="admin-colors-error" role="alert">
-                  {errors.colors}
+                  {t(errors.colors)}
                 </p>
               ) : null}
               <button
@@ -626,7 +631,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                 disabled={form.colors.length >= 4}
               >
                 <Plus size={15} strokeWidth={2} aria-hidden="true" />
-                Tambah warna
+                {t('Tambah warna')}
               </button>
             </FormSection>
 
@@ -635,14 +640,14 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               title="Gambar produk"
               description="Pilih dari pustaka foto lokal KANA sesuai kategori. Gambar kedua bersifat opsional dan tampil saat kursor diarahkan ke kartu produk."
             >
-              <div className="image-group" id="admin-images" tabIndex={-1} aria-label="Pemilihan gambar produk">
+              <div className="image-group" id="admin-images" tabIndex={-1} aria-label={t('Pemilihan gambar produk')}>
                 <div className="image-picker__head">
                   <span className="image-picker__label">
-                    Gambar utama <em>wajib</em>
+                    {t('Gambar utama')} <em>{t('wajib')}</em>
                   </span>
-                  <span className="image-picker__value">{getImageLabel(form.images[0])}</span>
+                  <span className="image-picker__value">{t(getImageLabel(form.images[0]))}</span>
                 </div>
-                <div className="image-picker" role="group" aria-label="Pilih gambar utama">
+                <div className="image-picker" role="group" aria-label={t('Pilih gambar utama')}>
                   {categoryLibrary.map((path) => {
                     const active = form.images[0] === path
                     return (
@@ -652,7 +657,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                         className={classNames('image-opt', active && 'is-active')}
                         onClick={() => selectImage(0, path)}
                         aria-pressed={active}
-                        aria-label={`Gambar utama: ${getImageLabel(path)}`}
+                        aria-label={t('Gambar utama: {name}', { name: t(getImageLabel(path)) })}
                       >
                         <img src={path} alt="" aria-hidden="true" loading="lazy" decoding="async" />
                         {active ? (
@@ -667,13 +672,13 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
 
                 <div className="image-picker__head image-picker__head--second">
                   <span className="image-picker__label">
-                    Gambar kedua <em>opsional</em>
+                    {t('Gambar kedua')} <em>{t('opsional')}</em>
                   </span>
                   <span className="image-picker__value">
-                    {form.images[1] ? getImageLabel(form.images[1]) : 'Tidak dipakai'}
+                    {form.images[1] ? t(getImageLabel(form.images[1])) : t('Tidak dipakai')}
                   </span>
                 </div>
-                <div className="image-picker" role="group" aria-label="Pilih gambar kedua (opsional)">
+                <div className="image-picker" role="group" aria-label={t('Pilih gambar kedua (opsional)')}>
                   {categoryLibrary.map((path) => {
                     const active = form.images[1] === path
                     const isCover = form.images[0] === path
@@ -687,10 +692,10 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                         aria-pressed={active}
                         aria-label={
                           isCover
-                            ? `${getImageLabel(path)} sudah dipakai sebagai gambar utama`
+                            ? t('{name} sudah dipakai sebagai gambar utama', { name: t(getImageLabel(path)) })
                             : active
-                              ? `Lepas gambar kedua: ${getImageLabel(path)}`
-                              : `Jadikan gambar kedua: ${getImageLabel(path)}`
+                              ? t('Lepas gambar kedua: {name}', { name: t(getImageLabel(path)) })
+                              : t('Jadikan gambar kedua: {name}', { name: t(getImageLabel(path)) })
                         }
                       >
                         <img src={path} alt="" aria-hidden="true" loading="lazy" decoding="async" />
@@ -706,7 +711,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               </div>
               {errors.images ? (
                 <p className="field__error" id="admin-images-error" role="alert">
-                  {errors.images}
+                  {t(errors.images)}
                 </p>
               ) : null}
             </FormSection>
@@ -724,8 +729,8 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                       type="text"
                       value={spec.label}
                       onChange={(event) => updateSpec(index, 'label', event.target.value)}
-                      placeholder="Label — mis. Material"
-                      aria-label={`Label spesifikasi ${index + 1}`}
+                      placeholder={t('Label — mis. Material')}
+                      aria-label={t('Label spesifikasi {n}', { n: index + 1 })}
                       aria-invalid={errors.specs ? true : undefined}
                       aria-describedby={errors.specs ? 'admin-specs-error' : undefined}
                     />
@@ -733,8 +738,8 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                       type="text"
                       value={spec.value}
                       onChange={(event) => updateSpec(index, 'value', event.target.value)}
-                      placeholder="Keterangan — mis. Kulit sapi full-grain"
-                      aria-label={`Keterangan spesifikasi ${index + 1}`}
+                      placeholder={t('Keterangan — mis. Kulit sapi full-grain')}
+                      aria-label={t('Keterangan spesifikasi {n}', { n: index + 1 })}
                       aria-invalid={errors.specs ? true : undefined}
                       aria-describedby={errors.specs ? 'admin-specs-error' : undefined}
                     />
@@ -743,7 +748,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                       className="admin-icon-btn admin-icon-btn--plain"
                       onClick={() => removeSpec(index)}
                       disabled={form.specs.length <= 1}
-                      aria-label={`Hapus baris spesifikasi ${index + 1}`}
+                      aria-label={t('Hapus baris spesifikasi {n}', { n: index + 1 })}
                     >
                       <Trash2 size={16} strokeWidth={1.7} aria-hidden="true" />
                     </button>
@@ -752,7 +757,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               </div>
               {errors.specs ? (
                 <p className="field__error" id="admin-specs-error" role="alert">
-                  {errors.specs}
+                  {t(errors.specs)}
                 </p>
               ) : null}
               <button
@@ -762,7 +767,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                 disabled={form.specs.length >= 8}
               >
                 <Plus size={15} strokeWidth={2} aria-hidden="true" />
-                Tambah baris
+                {t('Tambah baris')}
               </button>
             </FormSection>
           </div>
@@ -772,7 +777,7 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               <div className="admin-discard" role="alert">
                 <span className="admin-discard__text">
                   <AlertCircle size={17} strokeWidth={2} aria-hidden="true" />
-                  Perubahan belum disimpan.
+                  {t('Perubahan belum disimpan.')}
                 </span>
                 <div className="admin-discard__actions">
                   <button
@@ -780,10 +785,10 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                     className="btn btn--ghost btn--sm"
                     onClick={() => setDiscardPrompt(false)}
                   >
-                    Lanjut mengedit
+                    {t('Lanjut mengedit')}
                   </button>
                   <button type="button" className="btn btn--danger btn--sm" onClick={onClose}>
-                    Buang perubahan
+                    {t('Buang perubahan')}
                   </button>
                 </div>
               </div>
@@ -791,13 +796,13 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
               <p className="admin-modal__hint">
                 <CheckCircle2 size={16} strokeWidth={1.8} aria-hidden="true" />
                 {isEdit
-                  ? 'Perubahan tersimpan di server dan langsung tampil di storefront setelah disimpan.'
-                  : 'Produk aktif akan tersimpan di server dan langsung tampil di storefront.'}
+                  ? t('Perubahan tersimpan di server dan langsung tampil di storefront setelah disimpan.')
+                  : t('Produk aktif akan tersimpan di server dan langsung tampil di storefront.')}
               </p>
             )}
             <div className="admin-modal__actions">
               <button type="button" className="btn btn--outline" onClick={requestClose} disabled={submitting}>
-                Batal
+                {t('Batal')}
               </button>
               <button
                 type="submit"
@@ -808,12 +813,12 @@ export default function AdminProductForm({ mode, product, onClose, onSaved }) {
                 {submitting ? (
                   <>
                     <LoaderCircle size={17} strokeWidth={2} className="spin" aria-hidden="true" />
-                    Menyimpan…
+                    {t('Menyimpan…')}
                   </>
                 ) : (
                   <>
                     <Save size={17} strokeWidth={1.8} aria-hidden="true" />
-                    {isEdit ? 'Simpan Perubahan' : 'Tambah Produk'}
+                    {isEdit ? t('Simpan Perubahan') : t('Tambah Produk')}
                   </>
                 )}
               </button>

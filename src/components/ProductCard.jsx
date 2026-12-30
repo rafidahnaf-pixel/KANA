@@ -2,6 +2,7 @@ import { Heart, Lock, PackageX, Plus } from 'lucide-react'
 import { discountPercent, formatIDR } from '../lib/utils'
 import { getCategoryLabel } from '../data/products'
 import { useAuth } from '../context/AuthContext'
+import { useI18n } from '../context/I18nContext'
 import Stars from './Stars'
 
 function badgeClass(badge) {
@@ -19,6 +20,7 @@ export default function ProductCard({
   eager = false,
 }) {
   const { user } = useAuth()
+  const { t, isEn } = useI18n()
   const canShop = user?.role === 'user'
   const isAdmin = user?.role === 'admin'
   const discount = discountPercent(product.price, product.compareAt)
@@ -33,7 +35,7 @@ export default function ProductCard({
         <a
           href={`#/product/${product.slug}`}
           className="product-card__media-link"
-          aria-label={`Lihat ${product.name}`}
+          aria-label={t('Lihat {name}', { name: product.name })}
         >
           <img
             src={product.images[0]}
@@ -59,7 +61,7 @@ export default function ProductCard({
             <span className={`badge ${badgeClass(product.badge)}`}>{product.badge}</span>
           ) : null}
           {discount > 0 ? <span className="badge badge--sale">−{discount}%</span> : null}
-          {soldOut ? <span className="badge badge--sold">Stok habis</span> : null}
+          {soldOut ? <span className="badge badge--sold">{t('Stok habis')}</span> : null}
         </div>
 
         <button
@@ -69,11 +71,11 @@ export default function ProductCard({
           aria-label={
             canShop
               ? wishlisted
-                ? `Hapus ${product.name} dari wishlist`
-                : `Simpan ${product.name} ke wishlist`
+                ? t('Hapus {name} dari wishlist', { name: product.name })
+                : t('Simpan {name} ke wishlist', { name: product.name })
               : isAdmin
-                ? `Wishlist khusus akun user — ${product.name}`
-                : `Masuk untuk menyimpan ${product.name} ke wishlist`
+                ? t('Wishlist khusus akun user — {name}', { name: product.name })
+                : t('Masuk untuk menyimpan {name} ke wishlist', { name: product.name })
           }
           aria-pressed={canShop ? wishlisted : undefined}
         >
@@ -85,9 +87,9 @@ export default function ProductCard({
             type="button"
             className="product-card__quick"
             onClick={() => onQuickView(product)}
-            aria-label={`Lihat cepat ${product.name}`}
+            aria-label={t('Lihat cepat {name}', { name: product.name })}
           >
-            Lihat cepat
+            {t('Lihat cepat')}
           </button>
           {canShop ? (
             <button
@@ -95,8 +97,12 @@ export default function ProductCard({
               className="product-card__add"
               onClick={() => onQuickAdd(product)}
               disabled={soldOut}
-              aria-label={soldOut ? `${product.name} sedang habis` : `Tambahkan ${product.name} ke tas`}
-              title={soldOut ? 'Stok habis' : 'Tambah cepat ke tas'}
+              aria-label={
+                soldOut
+                  ? t('{name} sedang habis', { name: product.name })
+                  : t('Tambahkan {name} ke tas', { name: product.name })
+              }
+              title={soldOut ? t('Stok habis') : t('Tambah cepat ke tas')}
             >
               {soldOut ? (
                 <PackageX size={17} strokeWidth={1.8} aria-hidden="true" />
@@ -111,10 +117,10 @@ export default function ProductCard({
               onClick={() => onQuickAdd(product)}
               aria-label={
                 isAdmin
-                  ? `Khusus akun user — kelola ${product.name} di Dasbor Admin`
-                  : `Masuk untuk menambahkan ${product.name} ke tas`
+                  ? t('Khusus akun user — kelola {name} di Dasbor Admin', { name: product.name })
+                  : t('Masuk untuk menambahkan {name} ke tas', { name: product.name })
               }
-              title={isAdmin ? 'Kelola di Dasbor Admin' : 'Masuk untuk berbelanja'}
+              title={isAdmin ? t('Kelola di Dasbor Admin') : t('Masuk untuk berbelanja')}
             >
               <Lock size={15} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -124,7 +130,7 @@ export default function ProductCard({
 
       <div className="product-card__info">
         <div className="product-card__meta">
-          <span className="eyebrow eyebrow--plain">{getCategoryLabel(product.category)}</span>
+          <span className="eyebrow eyebrow--plain">{getCategoryLabel(product.category, isEn)}</span>
           {hasRating ? (
             <span className="product-card__rating">
               <Stars value={product.rating} size={11} />

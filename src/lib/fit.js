@@ -65,20 +65,27 @@ export function parseProductFit(product) {
   return { category, dimension }
 }
 
-function guidance(label, verdict, text) {
-  return { label, verdict, text }
+function guidance(label, verdict, text, textEn) {
+  return { label, verdict, text, textEn: textEn || text }
+}
+
+const FIT_LABELS = {
+  id: { watch: 'Jam tangan', eyewear: 'Kacamata', ring: 'Cincin' },
+  en: { watch: 'Watch', eyewear: 'Eyewear', ring: 'Ring' },
 }
 
 /**
  * Mengembalikan daftar panduan kecocokan berdasarkan profil ukuran pengguna.
  * verdict: 'ok' (cocok) | 'warn' (perlu pertimbangan) | 'info' (belum ada data profil).
+ * Saat isEn = true, entry disertai `textEn` dan `label` versi Inggris.
  */
-export function buildFitGuidance(product, sizes) {
+export function buildFitGuidance(product, sizes, isEn = false) {
   const parsed = parseProductFit(product)
   const list = []
   const wristCm = Number(sizes?.wristCm) || null
   const ringSize = Number(sizes?.ringSize) || null
   const faceWidthMm = Number(sizes?.faceWidthMm) || null
+  const labelKey = isEn ? 'en' : 'id'
 
   if (parsed.category === 'watches') {
     if (!parsed.caseDiameterMm) return { parsed, list }
@@ -90,34 +97,38 @@ export function buildFitGuidance(product, sizes) {
       if (d > max + 1) {
         list.push(
           guidance(
-            'Jam tangan',
+            FIT_LABELS[labelKey].watch,
             'warn',
             `Diameter ${d} mm cenderung besar untuk pergelangan ${wristCm} cm. Ukuran yang paling seimbang ${Math.round(min)}–${Math.round(max)} mm.`,
+            `A ${d} mm diameter tends to look large on a ${wristCm} cm wrist. The most balanced size is ${Math.round(min)}–${Math.round(max)} mm.`,
           ),
         )
       } else if (d < min - 1.5) {
         list.push(
           guidance(
-            'Jam tangan',
+            FIT_LABELS[labelKey].watch,
             'warn',
             `Diameter ${d} mm terasa mungil untuk pergelangan ${wristCm} cm. Ukuran yang paling seimbang ${Math.round(min)}–${Math.round(max)} mm.`,
+            `A ${d} mm diameter feels small on a ${wristCm} cm wrist. The most balanced size is ${Math.round(min)}–${Math.round(max)} mm.`,
           ),
         )
       } else {
         list.push(
           guidance(
-            'Jam tangan',
+            FIT_LABELS[labelKey].watch,
             'ok',
             `Cocok untuk pergelangan ${wristCm} cm — diameter ${d} mm berada di rentang seimbang (${Math.round(min)}–${Math.round(max)} mm).`,
+            `Fits a ${wristCm} cm wrist — the ${d} mm diameter sits in the balanced range (${Math.round(min)}–${Math.round(max)} mm).`,
           ),
         )
       }
     } else {
       list.push(
         guidance(
-          'Jam tangan',
+          FIT_LABELS[labelKey].watch,
           'info',
           `Diameter casing ${parsed.caseDiameterMm} mm. Isi lingkar pergelangan di profil untuk melihat kecocokannya.`,
+          `Case diameter ${parsed.caseDiameterMm} mm. Add your wrist circumference to your profile to see the fit.`,
         ),
       )
     }
@@ -131,34 +142,38 @@ export function buildFitGuidance(product, sizes) {
       if (diff > 4) {
         list.push(
           guidance(
-            'Kacamata',
+            FIT_LABELS[labelKey].eyewear,
             'warn',
             `Lebar bingkai ${parsed.frameWidthMm} mm lebih lebar dari wajah Anda (${faceWidthMm} mm) — bisa terasa longgar di pelipis.`,
+            `Frame width ${parsed.frameWidthMm} mm is wider than your face (${faceWidthMm} mm) — it may feel loose at the temples.`,
           ),
         )
       } else if (diff < -22) {
         list.push(
           guidance(
-            'Kacamata',
+            FIT_LABELS[labelKey].eyewear,
             'warn',
             `Lebar bingkai ${parsed.frameWidthMm} mm terasa sempit untuk wajah ${faceWidthMm} mm — pertimbangkan bingkai yang lebih lebar.`,
+            `Frame width ${parsed.frameWidthMm} mm feels narrow for a ${faceWidthMm} mm face — consider a wider frame.`,
           ),
         )
       } else {
         list.push(
           guidance(
-            'Kacamata',
+            FIT_LABELS[labelKey].eyewear,
             'ok',
             `Cocok untuk lebar wajah ${faceWidthMm} mm — lebar bingkai ${parsed.frameWidthMm} mm proporsional.`,
+            `Fits a ${faceWidthMm} mm face width — the ${parsed.frameWidthMm} mm frame width is proportional.`,
           ),
         )
       }
     } else {
       list.push(
         guidance(
-          'Kacamata',
+          FIT_LABELS[labelKey].eyewear,
           'info',
           `Lebar bingkai ${parsed.frameWidthMm} mm. Isi lebar wajah di profil untuk melihat kecocokannya.`,
+          `Frame width ${parsed.frameWidthMm} mm. Add your face width to your profile to see the fit.`,
         ),
       )
     }
@@ -171,23 +186,30 @@ export function buildFitGuidance(product, sizes) {
     if (ringSize) {
       if (parsed.ringSizes.some((size) => Math.abs(size - ringSize) < 0.01)) {
         list.push(
-          guidance('Cincin', 'ok', `Cocok — ukuran cincin Anda (US ${ringSize}) tersedia untuk model ini.`),
+          guidance(
+            FIT_LABELS[labelKey].ring,
+            'ok',
+            `Cocok — ukuran cincin Anda (US ${ringSize}) tersedia untuk model ini.`,
+            `Fits — your ring size (US ${ringSize}) is available for this style.`,
+          ),
         )
       } else {
         list.push(
           guidance(
-            'Cincin',
+            FIT_LABELS[labelKey].ring,
             'warn',
             `Ukuran cincin Anda (US ${ringSize}) belum tersedia. Pilihan ukuran model ini: ${available}.`,
+            `Your ring size (US ${ringSize}) is not available yet. Sizes for this style: ${available}.`,
           ),
         )
       }
     } else {
       list.push(
         guidance(
-          'Cincin',
+          FIT_LABELS[labelKey].ring,
           'info',
           `Tersedia ukuran US ${available}. Isi ukuran cincin di profil untuk melihat kecocokannya.`,
+          `Available in US ${available}. Add your ring size to your profile to see the fit.`,
         ),
       )
     }
@@ -198,7 +220,7 @@ export function buildFitGuidance(product, sizes) {
 }
 
 /** Status masa garansi paspor produk (aktif, berakhir, lewat, atau dinonaktifkan). */
-export function getWarrantyInfo(passport, nowMs = Date.now()) {
+export function getWarrantyInfo(passport, nowMs = Date.now(), locale = 'id-ID') {
   const end = new Date(passport?.warrantyEndsAt).getTime()
   const start = new Date(passport?.purchasedAt).getTime()
   const valid = Number.isFinite(end)
@@ -249,12 +271,15 @@ export function getWarrantyInfo(passport, nowMs = Date.now()) {
     daysLeft,
     progress,
     label: 'Garansi aktif',
-    detail: `Berlaku ${daysLeft} hari lagi — hingga ${formatLongDate(passport?.warrantyEndsAt)}.`,
+    detail:
+      locale === 'en-US'
+        ? `Valid for ${daysLeft} more days — until ${formatLongDate(passport?.warrantyEndsAt, locale)}.`
+        : `Berlaku ${daysLeft} hari lagi — hingga ${formatLongDate(passport?.warrantyEndsAt)}.`,
   }
 }
 
-export function formatLongDate(value) {
+export function formatLongDate(value, locale = 'id-ID') {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(date)
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(date)
 }

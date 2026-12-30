@@ -22,7 +22,8 @@ import { api } from '../lib/api'
 import { formatLongDate, getWarrantyInfo } from '../lib/fit'
 import { formatIDR } from '../lib/utils'
 import { getCategoryLabel } from '../data/products'
-import { formatOrderDateTime, getOrderStatusMeta } from '../lib/orders'
+import { formatOrderDateTime, getOrderStatusMeta, localizeLongDate } from '../lib/orders'
+import { useI18n } from '../context/I18nContext'
 
 const TRACK_ICONS = {
   processing: Clock3,
@@ -71,30 +72,32 @@ function useRemote(path) {
 }
 
 function FeatureLoading({ label }) {
+  const { t } = useI18n()
   return (
     <div className="feature-state" role="status" aria-live="polite" aria-busy="true">
       <span className="feature-state__icon feature-state__icon--loading" aria-hidden="true">
         <LoaderCircle size={28} strokeWidth={1.7} className="spin" />
       </span>
-      <p>{label}</p>
+      <p>{t(label)}</p>
     </div>
   )
 }
 
 function FeatureError({ eyebrow, title, message, children, onRetry }) {
+  const { t } = useI18n()
   return (
     <div className="feature-state feature-state--error" role="alert">
       <span className="feature-state__icon feature-state__icon--error" aria-hidden="true">
         <AlertCircle size={28} strokeWidth={1.6} />
       </span>
-      <span className="eyebrow eyebrow--plain">{eyebrow}</span>
+      <span className="eyebrow eyebrow--plain">{t(eyebrow)}</span>
       <h1 className="feature-state__title">{title}</h1>
-      <p>{message}</p>
+      <p>{t(message)}</p>
       <div className="feature-state__actions">
         {onRetry ? (
           <button type="button" className="btn btn--primary" onClick={onRetry}>
             <RefreshCw size={16} strokeWidth={1.9} aria-hidden="true" />
-            Coba Lagi
+            {t('Coba Lagi')}
           </button>
         ) : null}
         {children}
@@ -104,11 +107,12 @@ function FeatureError({ eyebrow, title, message, children, onRetry }) {
 }
 
 function FeatureCrumb({ current }) {
+  const { t } = useI18n()
   return (
     <nav className="breadcrumb feature-page__crumb" aria-label="Breadcrumb">
-      <a href="#/">Beranda</a>
+      <a href="#/">{t('Beranda')}</a>
       <span aria-hidden="true">/</span>
-      <span aria-current="page">{current}</span>
+      <span aria-current="page">{t(current)}</span>
     </nav>
   )
 }
@@ -118,7 +122,9 @@ function FeatureCrumb({ current }) {
    ══════════════════════════════════════════════════════════════ */
 
 function PassportView({ passport }) {
-  const warranty = getWarrantyInfo(passport)
+  const { t, isEn } = useI18n()
+  const locale = isEn ? 'en-US' : 'id-ID'
+  const warranty = getWarrantyInfo(passport, Date.now(), locale)
   const voided = warranty.state === 'void'
   const specs = Array.isArray(passport.specs) ? passport.specs : []
   const StatusIcon =
@@ -135,25 +141,24 @@ function PassportView({ passport }) {
       <header className="feature-head">
         <span className="eyebrow">
           <BadgeCheck size={14} strokeWidth={1.9} aria-hidden="true" />
-          Keaslian &amp; Garansi
+          {t('Keaslian & Garansi')}
         </span>
         <h1 className="feature-title">
-          Paspor Produk <em>KANA.</em>
+          {t('Paspor Produk')} <em>KANA.</em>
         </h1>
         <p className="feature-lead">
-          Setiap unit yang dibeli memiliki paspor digital dengan kode acak unik — bukti keaslian sekaligus
-          catatan garansi dan panduan perawatan.
+          {t('Setiap unit yang dibeli memiliki paspor digital dengan kode acak unik — bukti keaslian sekaligus catatan garansi dan panduan perawatan.')}
         </p>
       </header>
 
       <div className="passport-view__grid">
         <article
           className={`passport-card${voided ? ' is-void' : ''}`}
-          aria-label={`Paspor produk ${passport.productName}`}
+          aria-label={t('Paspor produk {name}', { name: passport.productName })}
         >
           <div className="passport-card__top">
             <span className="passport-card__brand">KANA</span>
-            <span className="passport-card__doc">Paspor Produk · Atelier Aksesori</span>
+            <span className="passport-card__doc">{t('Paspor Produk · Atelier Aksesori')}</span>
           </div>
           <div className="passport-card__media">
             {passport.image ? (
@@ -162,19 +167,19 @@ function PassportView({ passport }) {
           </div>
           <div className="passport-card__body">
             <span className="passport-card__kicker">
-              {getCategoryLabel(passport.category)}
+              {getCategoryLabel(passport.category, isEn)}
               {passport.color ? ` · ${passport.color}` : ''}
             </span>
             <h2 className="passport-card__name">{passport.productName}</h2>
             <code className="passport-card__code">{passport.code}</code>
             <div className="passport-card__meta">
-              <span>Diterbitkan {formatLongDate(passport.purchasedAt)}</span>
+              <span>{t('Diterbitkan')} {formatLongDate(passport.purchasedAt, locale)}</span>
               <span className={`passport-card__seal${warranty.active ? ' is-active' : ''}`}>
-                {warranty.active ? 'Terverifikasi' : voided ? 'Dinonaktifkan' : 'Garansi Berakhir'}
+                {warranty.active ? t('Terverifikasi') : voided ? t('Dinonaktifkan') : t('Garansi Berakhir')}
               </span>
             </div>
           </div>
-          {voided ? <span className="passport-card__stamp">DINONAKTIFKAN</span> : null}
+          {voided ? <span className="passport-card__stamp">{t('DINONAKTIFKAN')}</span> : null}
         </article>
 
         <div className="passport-view__details">
@@ -183,33 +188,33 @@ function PassportView({ passport }) {
               <StatusIcon size={22} strokeWidth={1.8} />
             </span>
             <div>
-              <strong>{warranty.label}</strong>
-              <p>{warranty.detail}</p>
+              <strong>{t(warranty.label)}</strong>
+              <p>{t(warranty.detail)}</p>
             </div>
           </div>
 
           <dl className="passport-facts">
             <div>
-              <dt>Produk</dt>
+              <dt>{t('Produk')}</dt>
               <dd>{passport.productName}</dd>
             </div>
             <div>
-              <dt>Warna</dt>
+              <dt>{t('Warna')}</dt>
               <dd>{passport.color || '—'}</dd>
             </div>
             <div>
-              <dt>Tanggal pembelian</dt>
-              <dd>{formatLongDate(passport.purchasedAt)}</dd>
+              <dt>{t('Tanggal pembelian')}</dt>
+              <dd>{formatLongDate(passport.purchasedAt, locale)}</dd>
             </div>
             <div>
-              <dt>Masa garansi</dt>
-              <dd>{passport.warrantyMonths} bulan</dd>
+              <dt>{t('Masa garansi')}</dt>
+              <dd>{t('{n} bulan', { n: passport.warrantyMonths })}</dd>
             </div>
             <div className="passport-facts__wide">
-              <dt>Garansi berlaku hingga</dt>
+              <dt>{t('Garansi berlaku hingga')}</dt>
               <dd>
                 <CalendarDays size={15} strokeWidth={1.8} aria-hidden="true" />
-                {formatLongDate(passport.warrantyEndsAt)}
+                {formatLongDate(passport.warrantyEndsAt, locale)}
               </dd>
             </div>
           </dl>
@@ -217,13 +222,13 @@ function PassportView({ passport }) {
           {warranty.state === 'active' || warranty.state === 'expired' ? (
             <div className="passport-warranty">
               <div className="passport-warranty__head">
-                <span>Masa garansi terpakai</span>
+                <span>{t('Masa garansi terpakai')}</span>
                 <strong>{warranty.progress}%</strong>
               </div>
               <div
                 className="passport-warranty__track"
                 role="progressbar"
-                aria-label="Masa garansi terpakai"
+                aria-label={t('Masa garansi terpakai')}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={warranty.progress}
@@ -232,24 +237,24 @@ function PassportView({ passport }) {
               </div>
               {warranty.state === 'active' ? (
                 <p>
-                  Tersisa <strong>{warranty.daysLeft} hari</strong> masa garansi. Simpan kode paspor ini untuk
-                  klaim garansi atau layanan perawatan di studio KANA.
+                  {t('Tersisa')} <strong>{t('{n} hari', { n: warranty.daysLeft })}</strong>{' '}
+                  {t('masa garansi. Simpan kode paspor ini untuk klaim garansi atau layanan perawatan di studio KANA.')}
                 </p>
               ) : null}
             </div>
           ) : null}
 
           {specs.length > 0 ? (
-            <section className="passport-block" aria-label="Spesifikasi produk">
+            <section className="passport-block" aria-label={t('Spesifikasi produk')}>
               <h2 className="passport-block__title">
                 <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
-                Spesifikasi tercatat
+                {t('Spesifikasi tercatat')}
               </h2>
               <dl className="spec-list">
                 {specs.map(([label, value], index) => (
                   <div key={`${label}-${index}`}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
+                    <dt>{t(label)}</dt>
+                    <dd>{t(value)}</dd>
                   </div>
                 ))}
               </dl>
@@ -257,19 +262,18 @@ function PassportView({ passport }) {
           ) : null}
 
           {passport.care ? (
-            <section className="passport-block" aria-label="Panduan perawatan">
+            <section className="passport-block" aria-label={t('Panduan perawatan')}>
               <h2 className="passport-block__title">
                 <ShieldCheck size={15} strokeWidth={1.8} aria-hidden="true" />
-                Panduan perawatan
+                {t('Panduan perawatan')}
               </h2>
-              <p className="passport-block__text">{passport.care}</p>
+              <p className="passport-block__text">{t(passport.care)}</p>
             </section>
           ) : null}
 
           <p className="passport-note">
             <LockKeyhole size={15} strokeWidth={1.8} aria-hidden="true" />
-            Halaman publik ini hanya menampilkan data produk dan garansi — tanpa identitas, alamat, atau
-            nomor pesanan pembeli. Paspor dinonaktifkan otomatis bila pesanan dibatalkan.
+            {t('Halaman publik ini hanya menampilkan data produk dan garansi — tanpa identitas, alamat, atau nomor pesanan pembeli. Paspor dinonaktifkan otomatis bila pesanan dibatalkan.')}
           </p>
         </div>
       </div>
@@ -278,6 +282,7 @@ function PassportView({ passport }) {
 }
 
 export function PassportPage({ code }) {
+  const { t } = useI18n()
   const remote = useRemote(`/api/passports/${encodeURIComponent(code || '')}`)
   const passport = remote.data?.passport || null
 
@@ -286,27 +291,27 @@ export function PassportPage({ code }) {
       <div className="container">
         <FeatureCrumb current="Paspor Produk" />
         {remote.loading ? (
-          <FeatureLoading label="Memverifikasi paspor produk…" />
+          <FeatureLoading label={t('Memverifikasi paspor produk…')} />
         ) : remote.error || !passport ? (
           <FeatureError
-            eyebrow="Verifikasi Gagal"
+            eyebrow={t('Verifikasi Gagal')}
             title={
               <>
-                Paspor tidak <em>ditemukan.</em>
+                {t('Paspor tidak')} <em>{t('ditemukan.')}</em>
               </>
             }
             message={
               remote.error ||
-              'Kode paspor tidak dikenali. Periksa kembali kode pada kartu keaslian produk Anda.'
+              t('Kode paspor tidak dikenali. Periksa kembali kode pada kartu keaslian produk Anda.')
             }
             onRetry={remote.status === 0 ? remote.retry : undefined}
           >
             <a href="#/akun?bagian=paspor" className="btn btn--outline">
               <ArrowLeft size={16} strokeWidth={1.8} aria-hidden="true" />
-              Koleksi Saya
+              {t('Koleksi Saya')}
             </a>
             <a href="#/shop" className="btn btn--ghost">
-              Jelajahi Koleksi
+              {t('Jelajahi Koleksi')}
             </a>
           </FeatureError>
         ) : (
@@ -322,6 +327,7 @@ export function PassportPage({ code }) {
    ══════════════════════════════════════════════════════════════ */
 
 function GiftCard({ product, token, role, onBuy }) {
+  const { t, isEn } = useI18n()
   const soldOut = Math.max(0, product.stock) <= 0
   const colors = Array.isArray(product.colors) ? product.colors : []
   const images = Array.isArray(product.images) ? product.images : []
@@ -333,13 +339,13 @@ function GiftCard({ product, token, role, onBuy }) {
       <a
         href={`#/product/${product.slug}`}
         className="gift-card__media"
-        aria-label={`Lihat ${product.name}`}
+        aria-label={t('Lihat {name}', { name: product.name })}
       >
         {images[0] ? <img src={images[0]} alt={product.name} loading="lazy" decoding="async" /> : null}
         {product.badge ? <span className="badge badge--ink gift-card__badge">{product.badge}</span> : null}
       </a>
       <div className="gift-card__body">
-        <span className="gift-card__cat">{getCategoryLabel(product.category)}</span>
+        <span className="gift-card__cat">{getCategoryLabel(product.category, isEn)}</span>
         <h2 className="gift-card__name">
           <a href={`#/product/${product.slug}`}>{product.name}</a>
         </h2>
@@ -348,7 +354,7 @@ function GiftCard({ product, token, role, onBuy }) {
           {product.compareAt > product.price ? <s>{formatIDR(product.compareAt)}</s> : null}
         </div>
         {colors.length > 0 ? (
-          <div className="gift-card__swatches" aria-label={`${colors.length} pilihan warna`}>
+          <div className="gift-card__swatches" aria-label={t('{n} pilihan warna', { n: colors.length })}>
             {colors.slice(0, 5).map((option) => (
               <span
                 key={option.name}
@@ -358,22 +364,22 @@ function GiftCard({ product, token, role, onBuy }) {
               />
             ))}
             <span className="gift-card__swatch-label">
-              {colors.length > 1 ? `${colors.length} warna` : colors[0].name}
+              {colors.length > 1 ? t('{n} warna', { n: colors.length }) : colors[0].name}
             </span>
           </div>
         ) : null}
         <span className={`gift-card__stock${soldOut ? ' is-out' : ''}`}>
-          {soldOut ? 'Stok habis' : 'Tersedia untuk dihadiahkan'}
+          {soldOut ? t('Stok habis') : t('Tersedia untuk dihadiahkan')}
         </span>
         {soldOut ? (
           <button type="button" className="btn btn--outline btn--sm gift-card__cta" disabled>
             <ShoppingBag size={15} strokeWidth={1.8} aria-hidden="true" />
-            Stok Habis
+            {t('Stok Habis')}
           </button>
         ) : role === 'guest' ? (
           <a href={loginHref} className="btn btn--primary btn--sm gift-card__cta">
             <ShoppingBag size={15} strokeWidth={1.8} aria-hidden="true" />
-            Beli untuk Dia
+            {t('Beli untuk Dia')}
           </a>
         ) : (
           <button
@@ -382,7 +388,7 @@ function GiftCard({ product, token, role, onBuy }) {
             onClick={() => onBuy(product)}
           >
             <ShoppingBag size={15} strokeWidth={1.8} aria-hidden="true" />
-            Beli untuk Dia
+            {t('Beli untuk Dia')}
           </button>
         )}
       </div>
@@ -391,6 +397,8 @@ function GiftCard({ product, token, role, onBuy }) {
 }
 
 export function GiftWishlistPage({ token, route, role = 'guest', canShop = false, onBuy, onAutoAdd }) {
+  const { t, isEn } = useI18n()
+  const locale = isEn ? 'en-US' : 'id-ID'
   const remote = useRemote(`/api/gift-wishlists/${encodeURIComponent(token || '')}`)
   const gift = remote.data?.gift || null
   const items = Array.isArray(gift?.items) ? gift.items : []
@@ -415,23 +423,23 @@ export function GiftWishlistPage({ token, route, role = 'guest', canShop = false
       <div className="container">
         <FeatureCrumb current="Wishlist Hadiah" />
         {remote.loading ? (
-          <FeatureLoading label="Membuka wishlist hadiah…" />
+          <FeatureLoading label={t('Membuka wishlist hadiah…')} />
         ) : remote.error || !gift ? (
           <FeatureError
-            eyebrow="Tautan Tidak Aktif"
+            eyebrow={t('Tautan Tidak Aktif')}
             title={
               <>
-                Wishlist ini sudah <em>tidak tersedia.</em>
+                {t('Wishlist ini sudah')} <em>{t('tidak tersedia.')}</em>
               </>
             }
             message={
               remote.error ||
-              'Tautan wishlist hadiah mungkin sudah dinonaktifkan atau diperbarui oleh pemiliknya.'
+              t('Tautan wishlist hadiah mungkin sudah dinonaktifkan atau diperbarui oleh pemiliknya.')
             }
             onRetry={remote.status === 0 ? remote.retry : undefined}
           >
             <a href="#/shop" className="btn btn--outline">
-              Jelajahi Koleksi
+              {t('Jelajahi Koleksi')}
             </a>
           </FeatureError>
         ) : (
@@ -439,17 +447,17 @@ export function GiftWishlistPage({ token, route, role = 'guest', canShop = false
             <header className="feature-head gift-head">
               <span className="eyebrow">
                 <Gift size={14} strokeWidth={1.9} aria-hidden="true" />
-                Wishlist Hadiah
+                {t('Wishlist Hadiah')}
               </span>
               <h1 className="feature-title">
-                Hadiah untuk <em>{gift.displayName}</em>
+                {t('Hadiah untuk')} <em>{gift.displayName}</em>
               </h1>
               {gift.note ? <blockquote className="gift-note">“{gift.note}”</blockquote> : null}
               <p className="feature-lead">
-                {items.length} produk pilihan
-                {gift.updatedAt ? ` · diperbarui ${formatLongDate(gift.updatedAt)}` : ''}. Tekan{' '}
-                <strong>Beli untuk Dia</strong> — produk akan masuk ke tas Anda, lalu selesaikan checkout
-                seperti biasa. Pemilik wishlist tidak melihat siapa yang membeli.
+                {t('{n} produk pilihan', { n: items.length })}
+                {gift.updatedAt ? ` · ${t('diperbarui {date}', { date: formatLongDate(gift.updatedAt, locale) })}` : ''}.{' '}
+                {t('Tekan')} <strong>{t('Beli untuk Dia')}</strong>{' '}
+                {t('— produk akan masuk ke tas Anda, lalu selesaikan checkout seperti biasa. Pemilik wishlist tidak melihat siapa yang membeli.')}
               </p>
             </header>
 
@@ -457,10 +465,10 @@ export function GiftWishlistPage({ token, route, role = 'guest', canShop = false
               <div className="gift-guest-note" role="note">
                 <LockKeyhole size={17} strokeWidth={1.8} aria-hidden="true" />
                 <p>
-                  <strong>Anda melihat sebagai tamu.</strong> Wishlist ini dapat dilihat tanpa masuk. Untuk
-                  membelikan hadiah, masuk atau{' '}
-                  <a href={`#/daftar?next=${encodeURIComponent(`/hadiah/${token}`)}`}>daftar akun user</a>{' '}
-                  terlebih dahulu — produk pilihan akan otomatis masuk ke tas setelah Anda masuk.
+                  <strong>{t('Anda melihat sebagai tamu.')}</strong>{' '}
+                  {t('Wishlist ini dapat dilihat tanpa masuk. Untuk membelikan hadiah, masuk atau')}{' '}
+                  <a href={`#/daftar?next=${encodeURIComponent(`/hadiah/${token}`)}`}>{t('daftar akun user')}</a>{' '}
+                  {t('terlebih dahulu — produk pilihan akan otomatis masuk ke tas setelah Anda masuk.')}
                 </p>
               </div>
             ) : null}
@@ -468,8 +476,8 @@ export function GiftWishlistPage({ token, route, role = 'guest', canShop = false
               <div className="gift-guest-note" role="note">
                 <ShieldCheck size={17} strokeWidth={1.8} aria-hidden="true" />
                 <p>
-                  <strong>Mode Admin.</strong> Akun Admin hanya mengelola katalog. Masuk sebagai user untuk
-                  membelikan hadiah dari wishlist ini.
+                  <strong>{t('Mode Admin.')}</strong>{' '}
+                  {t('Akun Admin hanya mengelola katalog. Masuk sebagai user untuk membelikan hadiah dari wishlist ini.')}
                 </p>
               </div>
             ) : null}
@@ -479,17 +487,17 @@ export function GiftWishlistPage({ token, route, role = 'guest', canShop = false
                 <span className="feature-state__icon" aria-hidden="true">
                   <Gift size={28} strokeWidth={1.6} />
                 </span>
-                <h2 className="feature-state__title">Daftar hadiah masih kosong</h2>
-                <p>Pemilik wishlist belum menambahkan produk. Coba buka lagi nanti, atau jelajahi koleksi.</p>
+                <h2 className="feature-state__title">{t('Daftar hadiah masih kosong')}</h2>
+                <p>{t('Pemilik wishlist belum menambahkan produk. Coba buka lagi nanti, atau jelajahi koleksi.')}</p>
                 <div className="feature-state__actions">
                   <a href="#/shop" className="btn btn--primary">
-                    Jelajahi Koleksi
+                    {t('Jelajahi Koleksi')}
                     <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" />
                   </a>
                 </div>
               </div>
             ) : (
-              <ul className="gift-grid" aria-label={`Wishlist hadiah ${gift.displayName}`}>
+              <ul className="gift-grid" aria-label={t('Wishlist hadiah {name}', { name: gift.displayName })}>
                 {items.map((product) => (
                   <li key={product.id}>
                     <GiftCard product={product} token={token} role={role} onBuy={onBuy} />
@@ -509,6 +517,8 @@ export function GiftWishlistPage({ token, route, role = 'guest', canShop = false
    ══════════════════════════════════════════════════════════════ */
 
 function TrackView({ tracking }) {
+  const { t, isEn } = useI18n()
+  const locale = isEn ? 'en-US' : 'id-ID'
   const meta = getOrderStatusMeta(tracking.status)
   const StatusIcon = TRACK_ICONS[tracking.status] || Clock3
   const timeline = Array.isArray(tracking.timeline) ? tracking.timeline : []
@@ -519,54 +529,53 @@ function TrackView({ tracking }) {
       <header className="feature-head">
         <span className="eyebrow">
           <Truck size={14} strokeWidth={1.9} aria-hidden="true" />
-          Lacak Pesanan
+          {t('Lacak Pesanan')}
         </span>
         <h1 className="feature-title">
-          Perjalanan pesanan <em>{tracking.orderNumber}</em>
+          {t('Perjalanan pesanan')} <em>{tracking.orderNumber}</em>
         </h1>
         <p className="feature-lead">
-          Halaman publik ini hanya menampilkan status pengiriman. Alamat, kontak, rincian harga, dan metode
-          pembayaran tidak pernah ditampilkan.
+          {t('Halaman publik ini hanya menampilkan status pengiriman. Alamat, kontak, rincian harga, dan metode pembayaran tidak pernah ditampilkan.')}
         </p>
       </header>
 
       <div className="track-card">
         <div className="track-card__top">
           <div className="track-card__id-wrap">
-            <span className="track-card__label">Nomor pesanan</span>
+            <span className="track-card__label">{t('Nomor pesanan')}</span>
             <strong className="track-card__id">{tracking.orderNumber}</strong>
           </div>
           <span className={`order-status order-status--${meta.tone}`}>
             <StatusIcon size={13} strokeWidth={2} aria-hidden="true" />
-            {meta.label}
+            {t(meta.label)}
           </span>
         </div>
 
         <dl className="track-facts">
           <div>
-            <dt>Status saat ini</dt>
-            <dd>{meta.label}</dd>
+            <dt>{t('Status saat ini')}</dt>
+            <dd>{t(meta.label)}</dd>
           </div>
           <div>
-            <dt>{cancelled ? 'Status akhir' : 'Estimasi tiba'}</dt>
-            <dd>{cancelled ? 'Pesanan dibatalkan' : tracking.estimatedDelivery}</dd>
+            <dt>{cancelled ? t('Status akhir') : t('Estimasi tiba')}</dt>
+            <dd>{cancelled ? t('Pesanan dibatalkan') : localizeLongDate(tracking.estimatedDelivery, locale)}</dd>
           </div>
           <div>
-            <dt>Kurir</dt>
+            <dt>{t('Kurir')}</dt>
             <dd>
-              {tracking.courier?.label || '—'}
-              {tracking.courier?.eta ? ` · ${tracking.courier.eta}` : ''}
+              {tracking.courier?.label ? t(tracking.courier.label) : '—'}
+              {tracking.courier?.eta ? ` · ${t(tracking.courier.eta)}` : ''}
             </dd>
           </div>
           <div>
-            <dt>Terakhir diperbarui</dt>
-            <dd>{formatOrderDateTime(tracking.updatedAt)}</dd>
+            <dt>{t('Terakhir diperbarui')}</dt>
+            <dd>{formatOrderDateTime(tracking.updatedAt, locale)}</dd>
           </div>
         </dl>
 
-        <h2 className="track-card__subtitle">Riwayat Perjalanan Pesanan</h2>
+        <h2 className="track-card__subtitle">{t('Riwayat Perjalanan Pesanan')}</h2>
         {timeline.length > 0 ? (
-          <ol className="order-timeline track-timeline" aria-label="Riwayat status pesanan">
+          <ol className="order-timeline track-timeline" aria-label={t('Riwayat status pesanan')}>
             {timeline.map((event, index) => {
               const eventMeta = getOrderStatusMeta(event.status)
               return (
@@ -577,23 +586,22 @@ function TrackView({ tracking }) {
                   <span className="order-timeline__dot" aria-hidden="true" />
                   <div className="order-timeline__body">
                     <div className="order-timeline__top">
-                      <strong>{event.label || eventMeta.label}</strong>
-                      <time dateTime={event.createdAt}>{formatOrderDateTime(event.createdAt)}</time>
+                      <strong>{t(event.label || eventMeta.label)}</strong>
+                      <time dateTime={event.createdAt}>{formatOrderDateTime(event.createdAt, locale)}</time>
                     </div>
-                    {event.note ? <p>{event.note}</p> : null}
+                    {event.note ? <p>{t(event.note)}</p> : null}
                   </div>
                 </li>
               )
             })}
           </ol>
         ) : (
-          <p className="track-empty">Belum ada riwayat status untuk pesanan ini.</p>
+          <p className="track-empty">{t('Belum ada riwayat status untuk pesanan ini.')}</p>
         )}
 
         <p className="track-note">
           <LockKeyhole size={15} strokeWidth={1.8} aria-hidden="true" />
-          Tautan ini bersifat rahasia dan dapat dinonaktifkan kapan pun oleh pembeli melalui halaman Akun.
-          Pengiriman dan pembayaran di KANA masih simulasi — tidak ada produk fisik yang dikirim.
+          {t('Tautan ini bersifat rahasia dan dapat dinonaktifkan kapan pun oleh pembeli melalui halaman Akun. Pengiriman dan pembayaran di KANA masih simulasi — tidak ada produk fisik yang dikirim.')}
         </p>
       </div>
     </div>
@@ -601,6 +609,7 @@ function TrackView({ tracking }) {
 }
 
 export function TrackOrderPage({ token }) {
+  const { t } = useI18n()
   const remote = useRemote(`/api/track/${encodeURIComponent(token || '')}`)
   const tracking = remote.data?.tracking || null
 
@@ -609,23 +618,23 @@ export function TrackOrderPage({ token }) {
       <div className="container">
         <FeatureCrumb current="Lacak Pesanan" />
         {remote.loading ? (
-          <FeatureLoading label="Memuat status pesanan…" />
+          <FeatureLoading label={t('Memuat status pesanan…')} />
         ) : remote.error || !tracking ? (
           <FeatureError
-            eyebrow="Tautan Tidak Aktif"
+            eyebrow={t('Tautan Tidak Aktif')}
             title={
               <>
-                Tautan lacak <em>tidak ditemukan.</em>
+                {t('Tautan lacak')} <em>{t('tidak ditemukan.')}</em>
               </>
             }
             message={
               remote.error ||
-              'Tautan mungkin sudah dinonaktifkan atau dibuat ulang oleh pembeli. Minta tautan terbaru bila diperlukan.'
+              t('Tautan mungkin sudah dinonaktifkan atau dibuat ulang oleh pembeli. Minta tautan terbaru bila diperlukan.')
             }
             onRetry={remote.status === 0 ? remote.retry : undefined}
           >
             <a href="#/" className="btn btn--outline">
-              Kembali ke Beranda
+              {t('Kembali ke Beranda')}
             </a>
           </FeatureError>
         ) : (

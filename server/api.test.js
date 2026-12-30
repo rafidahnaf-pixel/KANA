@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test'
 import { createApp } from './app.js'
 import { openDatabase } from './db.js'
 import { PASSPORT_PATTERN } from './features.js'
+import { PROMOS, evaluatePromo } from '../src/data/promos.js'
 
 let tempDir
 let db
@@ -66,7 +67,9 @@ function orderPayload(items, extra = {}) {
   return {
     customer: { ...VALID_CUSTOMER, ...(extra.customer || {}) },
     shippingId: extra.shippingId || 'reguler',
+    courier: extra.courier || '',
     paymentId: extra.paymentId || 'qris',
+    promoCode: extra.promoCode || '',
     isGift: Boolean(extra.isGift),
     giftNote: extra.giftNote || '',
     items,
@@ -1324,14 +1327,19 @@ test('tautan lacak pesanan publik: aktif, rotasi, nonaktif, redaksi data, dan ri
   const tracking = tracked.data.tracking
   assert.deepEqual(Object.keys(tracking).sort(), [
     'courier',
+    'courierName',
     'createdAt',
     'estimatedDelivery',
     'orderNumber',
+    'paymentStatus',
     'status',
     'statusLabel',
     'timeline',
+    'trackingNumber',
     'updatedAt',
   ])
+  assert.equal(tracking.trackingNumber, '')
+  assert.equal(tracking.paymentStatus, 'pending')
   assert.equal(tracking.orderNumber, order.id)
   assert.equal(tracking.status, 'processing')
   assert.equal(tracking.statusLabel, 'Diproses')
@@ -1432,4 +1440,746 @@ test('tautan lacak pesanan publik: aktif, rotasi, nonaktif, redaksi data, dan ri
   )
   assert.equal(statusSum, allOrders.summary.total)
   assert.ok(allOrders.orders.every((item) => !('share' in item)))
+})
+
+/* ══════════════════════════════════════════════════════════════
+   Fitur niaga: promo, pembayaran lokal & COD, kalkulator ongkir,
+   varian ukuran, ulasan pembeli, kotak keluar, resi, laporan
+   ══════════════════════════════════════════════════════════════ */
+
+async function catalogFor(client) {
+  const result = await client.get('/api/products')
+  assert.equal(result.status, 200)
+  return result.data.products
+}
+
+function jakartaTodayKey() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  return `${map.year}-${map.month}-${map.day}`
+}
+
+const TINY_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+const TINY_WEBP = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+
+test('promo: mesin voucher (persen, tetap, gratis ongkir, kedaluwarsa) dan validasi resmi di server', async () => {
+  // Aturan murni yang dipakai bersama oleh peramban & server.
+  const percent = evaluatePromo({ code: 'kana10', subtotal: 2000000 })
+  assert.equal(percent.ok, true)
+  assert.equal(percent.discount, 200000)
+  assert.equal(evaluatePromo({ code: 'KANA10', subtotal: 5000000 }).discount, 300000) // kena batas maksimum
+  const underMin = evaluatePromo({ code: 'KANA10', subtotal: 499999 })
+  assert.equal(underMin.ok, false)
+  assert.match(underMin.error, /Minimal belanja/)
+  assert.match(underMin.errorEn, /minimum spend/i)
+  const unknown = evaluatePromo({ code: 'tidak-ada', subtotal: 2000000 })
+  assert.equal(unknown.ok, false)
+  assert.match(unknown.errorEn, /not found/i)
+  const expired = evaluatePromo({ code: 'KANA10', subtotal: 2000000, now: new Date('2030-01-01T00:00:00Z') })
+  assert.equal(expired.ok, false)
+  assert.match(expired.errorEn, /expired/i)
+  assert.equal(evaluatePromo({ code: 'hemat50', subtotal: 750000 }).discount, 50000)
+  assert.equal(evaluatePromo({ code: 'HEMAT50', subtotal: 749999 }).ok, false)
+  assert.equal(evaluatePromo({ code: 'MERDEKA17', subtotal: 1500000 }).discount, 170000) // 17% = 255rb → batas 170rb
+  const freeShip = evaluatePromo({ code: 'GRATISONGKIR', subtotal: 500000, shippingCost: 42000 })
+  assert.equal(freeShip.ok, true)
+  assert.equal(freeShip.discount, 0)
+  assert.equal(freeShip.shippingDiscount, 42000)
+  const alreadyFree = evaluatePromo({ code: 'GRATISONGKIR', subtotal: 2000000, shippingCost: 0 })
+  assert.equal(alreadyFree.ok, false)
+  assert.match(alreadyFree.errorEn, /already free/i)
+  assert.equal(new Set(PROMOS.map((promo) => promo.code)).size, PROMOS.length)
+
+  const buyer = await registerClient('Promo Tester', 'promo.tester@example.com')
+  const products = await catalogFor(buyer)
+  const sora = products.find((product) => product.id === 'sora-mini-crossbody')
+  const mira = products.find((product) => product.id === 'mira-round-sunglasses')
+  assert.ok(sora && mira)
+  const miraBefore = mira.stock
+  const place = (product, extra, qty = 1) =>
+    buyer.post(
+      '/api/orders',
+      orderPayload([{ productId: product.id, color: product.colors[0].name, qty }], extra),
+    )
+
+  // Kode tidak dikenal ditolak dengan kode error yang bisa ditangani UI.
+  const invalid = await place(mira, { promoCode: 'TIDAKADA' })
+  assert.equal(invalid.status, 422)
+  assert.equal(invalid.data.code, 'PROMO_INVALID')
+  assert.equal(invalid.data.field, 'promoCode')
+
+  // HEMAT50 — potongan tetap; kode tidak peka huruf besar/kecil & spasi.
+  const hemat = await place(mira, { promoCode: ' hemat50 ' })
+  assert.equal(hemat.status, 201)
+  assert.equal(hemat.data.order.promoCode, 'HEMAT50')
+  assert.equal(hemat.data.order.promoLabel, 'Potongan Rp50.000')
+  assert.equal(hemat.data.order.discount, 50000)
+  assert.equal(hemat.data.order.shippingDiscount, 0)
+  assert.equal(hemat.data.order.shippingCost, 35000) // JNE Reguler Jabodetabek
+  assert.equal(hemat.data.order.total, 1450000 - 50000 + 35000)
+
+  // MERDEKA17 — 17% dari 1,45 juta = 246.500, dibatasi Rp170.000.
+  const merdeka = await place(mira, { promoCode: 'MERDEKA17' })
+  assert.equal(merdeka.status, 201)
+  assert.equal(merdeka.data.order.discount, 170000)
+  assert.equal(merdeka.data.order.total, 1450000 - 170000 + 35000)
+
+  // GRATISONGKIR — ongkir SiCepat menjadi Rp0, total = subtotal.
+  const freeShipOrder = await place(mira, { promoCode: 'GRATISONGKIR', courier: 'sicepat' })
+  assert.equal(freeShipOrder.status, 201)
+  assert.equal(freeShipOrder.data.order.courier, 'sicepat')
+  assert.ok(freeShipOrder.data.order.shippingCost > 0)
+  assert.equal(freeShipOrder.data.order.shippingDiscount, freeShipOrder.data.order.shippingCost)
+  assert.equal(freeShipOrder.data.order.discount, 0)
+  assert.equal(freeShipOrder.data.order.total, 1450000)
+
+  // KANA10 — 10% dari 2,45 juta = 245.000; Reguler sudah gratis (≥ Rp1,5 juta).
+  const kana10 = await place(sora, { promoCode: 'KANA10' })
+  assert.equal(kana10.status, 201)
+  assert.equal(kana10.data.order.promoCode, 'KANA10')
+  assert.equal(kana10.data.order.promoLabel, 'Diskon 10%')
+  assert.equal(kana10.data.order.shippingCost, 0)
+  assert.equal(kana10.data.order.discount, 245000)
+  assert.equal(kana10.data.order.total, 2450000 - 245000)
+
+  // GRATISONGKIR ditolak jika ongkir memang sudah gratis.
+  const pointlessFreeShip = await place(sora, { promoCode: 'GRATISONGKIR' })
+  assert.equal(pointlessFreeShip.status, 422)
+  assert.equal(pointlessFreeShip.data.code, 'PROMO_INVALID')
+  assert.match(pointlessFreeShip.data.error, /sudah gratis/)
+
+  // Stok hanya berkurang untuk pesanan yang benar-benar dibuat.
+  const miraAfter = (await catalogFor(buyer)).find((product) => product.id === 'mira-round-sunglasses')
+  assert.equal(miraAfter.stock, miraBefore - 3)
+})
+
+test('COD: hanya untuk total hingga Rp5.000.000 dan tidak dapat dikonfirmasi lewat tombol lunas', async () => {
+  const buyer = await registerClient('Cod Buyer', 'cod.buyer@example.com')
+  const adminClient = await loginClient('admin@kana.id', 'admin123')
+  const products = await catalogFor(buyer)
+  const cheaper = products.find((product) => product.id === 'mira-round-sunglasses')
+  const expensive = [...products]
+    .filter((product) => product.stock >= 2 && product.price * 2 > 5000000)
+    .sort((a, b) => b.stock - a.stock)[0]
+  assert.ok(cheaper && expensive, 'perlu produk murah & produk ≥ Rp2,5 juta untuk uji COD')
+
+  const cod = await buyer.post(
+    '/api/orders',
+    orderPayload([{ productId: cheaper.id, color: cheaper.colors[0].name, qty: 1 }], { paymentId: 'cod' }),
+  )
+  assert.equal(cod.status, 201)
+  assert.equal(cod.data.order.paymentId, 'cod')
+  assert.equal(cod.data.order.paymentStatus, 'cod')
+  assert.equal(cod.data.order.paymentCode, '')
+  assert.ok(cod.data.order.total <= 5000000)
+  assert.match(cod.data.order.paymentLabel, /COD/)
+
+  // Total di atas Rp5 juta ditolak sebelum stok diubah.
+  const tooBig = await buyer.post(
+    '/api/orders',
+    orderPayload([{ productId: expensive.id, color: expensive.colors[0].name, qty: 2 }], { paymentId: 'cod' }),
+  )
+  assert.equal(tooBig.status, 422)
+  assert.equal(tooBig.data.code, 'COD_UNAVAILABLE')
+  assert.equal(tooBig.data.field, 'paymentId')
+  assert.match(tooBig.data.error, /Rp5\.000\.000/)
+  const expensiveAfter = (await catalogFor(buyer)).find((product) => product.id === expensive.id)
+  assert.equal(expensiveAfter.stock, expensive.stock)
+
+  // Admin tidak dapat menandai pesanan COD lunas lewat konfirmasi pembayaran.
+  const paidCod = await adminClient.patch(`/api/admin/orders/${cod.data.order.id}/payment`, { paid: true })
+  assert.equal(paidCod.status, 409)
+  assert.match(paidCod.data.error, /COD/)
+  const adminView = await adminClient.get(`/api/admin/orders/${cod.data.order.id}`)
+  assert.equal(adminView.data.order.paymentStatus, 'cod')
+  assert.equal(adminView.data.order.paidAt, null)
+
+  // Pembayaran non-COD dengan total > Rp5 juta tetap boleh.
+  const nonCod = await buyer.post(
+    '/api/orders',
+    orderPayload([{ productId: expensive.id, color: expensive.colors[0].name, qty: 2 }], {
+      paymentId: 'qris',
+    }),
+  )
+  assert.equal(nonCod.status, 201)
+  assert.ok(nonCod.data.order.total > 5000000)
+  assert.equal(nonCod.data.order.paymentStatus, 'pending')
+})
+
+test('ongkos kirim & ukuran: zona provinsi, berat paket, prioritas Jabodetabek, dan validasi ukuran', async () => {
+  const buyer = await registerClient('Ongkir Buyer', 'ongkir.buyer@example.com')
+  const products = await catalogFor(buyer)
+  const mira = products.find((product) => product.id === 'mira-round-sunglasses')
+  const sora = products.find((product) => product.id === 'sora-mini-crossbody')
+  const aria = products.find((product) => product.id === 'aria-automatic-36')
+  assert.ok(mira && sora && aria && sora.stock >= 5)
+
+  const place = (product, extra, qty = 1) =>
+    buyer.post(
+      '/api/orders',
+      orderPayload([{ productId: product.id, color: product.colors[0].name, qty, ...(extra.size ? { size: extra.size } : {}) }], extra),
+    )
+
+  // Prioritas hanya untuk Jabodetabek.
+  const prioritasLuar = await place(mira, {
+    shippingId: 'prioritas',
+    courier: 'sicepat',
+    customer: { province: 'Jawa Timur', city: 'Surabaya', postalCode: '60271' },
+  })
+  assert.equal(prioritasLuar.status, 422)
+  assert.equal(prioritasLuar.data.code, 'SHIPPING_UNAVAILABLE')
+  assert.match(prioritasLuar.data.error, /Jabodetabek/)
+
+  const prioritasJakarta = await place(mira, { shippingId: 'prioritas', courier: 'sicepat' })
+  assert.equal(prioritasJakarta.status, 201)
+  assert.equal(prioritasJakarta.data.order.shippingId, 'prioritas')
+  assert.equal(prioritasJakarta.data.order.shippingZone, 'jabodetabek')
+  assert.equal(prioritasJakarta.data.order.courier, 'sicepat')
+  assert.equal(prioritasJakarta.data.order.courierLabel, 'SiCepat')
+  assert.ok(prioritasJakarta.data.order.shippingCost > 0)
+  assert.match(prioritasJakarta.data.order.shippingEta, /Tiba hari ini/)
+  assert.ok(prioritasJakarta.data.order.estimatedDelivery)
+  assert.equal(
+    prioritasJakarta.data.order.total,
+    prioritasJakarta.data.order.subtotal + prioritasJakarta.data.order.shippingCost,
+  )
+
+  // Zona & pengali kurir: J&T (0,95×) Reguler ke Jawa & Bali = 42.000 × 0,95 = 39.900.
+  const jawaBali = await place(mira, {
+    courier: 'jnt',
+    customer: { province: 'Jawa Timur', city: 'Surabaya', postalCode: '60271' },
+  })
+  assert.equal(jawaBali.status, 201)
+  assert.equal(jawaBali.data.order.shippingZone, 'jawa-bali')
+  assert.equal(jawaBali.data.order.shippingLabel, 'Reguler')
+  assert.equal(jawaBali.data.order.shippingCost, 39900)
+  assert.equal(jawaBali.data.order.weightGrams, 24)
+
+  // Zona Indonesia timur lebih mahal dan memakai estimasi pengiriman zona tersebut.
+  const timur = await place(mira, {
+    courier: 'anteraja',
+    customer: { province: 'Papua', city: 'Jayapura', postalCode: '99111' },
+  })
+  assert.equal(timur.status, 201)
+  assert.equal(timur.data.order.shippingZone, 'indonesia-timur')
+  assert.ok(timur.data.order.shippingCost > jawaBali.data.order.shippingCost)
+  assert.match(timur.data.order.shippingEta, /5–8|5-8/)
+
+  const sumatera = await place(mira, {
+    customer: { province: 'Sumatera Utara', city: 'Medan', postalCode: '20111' },
+  })
+  assert.equal(sumatera.status, 201)
+  assert.equal(sumatera.data.order.shippingZone, 'sumatera-kalimantan')
+
+  // Berat paket: 1 tas = 310 g (1 kg); 4 tas = 1.240 g (2 kg) → tarif ekspres naik satu tingkat.
+  const ekspresJatim = { shippingId: 'ekspres', customer: { province: 'Jawa Timur', city: 'Surabaya', postalCode: '60271' } }
+  const satuTas = await place(sora, ekspresJatim, 1)
+  const empatTas = await place(sora, ekspresJatim, 4)
+  assert.equal(satuTas.status, 201)
+  assert.equal(empatTas.status, 201)
+  assert.equal(satuTas.data.order.weightGrams, 310)
+  assert.equal(empatTas.data.order.weightGrams, 1240)
+  assert.equal(satuTas.data.order.shippingCost, 85000)
+  assert.equal(empatTas.data.order.shippingCost, 85000 + 22000)
+
+  // Ukuran jam tangan wajib valid; percobaan gagal tidak mengubah stok.
+  const ariaBefore = (await catalogFor(buyer)).find((product) => product.id === aria.id)
+  const badSize = await place(aria, { size: '99 cm' })
+  assert.equal(badSize.status, 409)
+  assert.equal(badSize.data.code, 'INVALID_SIZE')
+  assert.equal(badSize.data.productId, aria.id)
+  assert.match(badSize.data.error, /ukuran/i)
+  const ariaAfterFail = (await catalogFor(buyer)).find((product) => product.id === aria.id)
+  assert.equal(ariaAfterFail.stock, ariaBefore.stock)
+
+  const chosenSize = await place(aria, { size: '20 cm' })
+  assert.equal(chosenSize.status, 201)
+  assert.equal(chosenSize.data.order.items[0].size, '20 cm')
+  assert.equal(chosenSize.data.order.items[0].id, aria.id)
+
+  // Tanpa ukuran → ukuran bawaan dipilih server (bukan kosong).
+  const defaultSize = await buyer.post(
+    '/api/orders',
+    orderPayload([{ productId: aria.id, color: aria.colors[0].name, qty: 1 }]),
+  )
+  assert.equal(defaultSize.status, 201)
+  assert.equal(defaultSize.data.order.items[0].size, '18 cm')
+
+  // Produk tanpa varian ukuran mengabaikan ukuran yang dikirim.
+  const bagWithSize = await place(sora, { size: '18 cm' })
+  assert.equal(bagWithSize.status, 201)
+  assert.equal(bagWithSize.data.order.items[0].size, '')
+})
+
+test('admin: konfirmasi pembayaran simulasi, notifikasi, dan kotak keluar Email/WhatsApp', async () => {
+  const buyer = await registerClient('Outbox Buyer', 'outbox.buyer@example.com')
+  const adminClient = await loginClient('admin@kana.id', 'admin123')
+  const guest = makeClient()
+  const products = await catalogFor(buyer)
+  const mira = products.find((product) => product.id === 'mira-round-sunglasses')
+
+  const placed = await buyer.post(
+    '/api/orders',
+    orderPayload([{ productId: mira.id, color: mira.colors[0].name, qty: 1 }], { paymentId: 'bca' }),
+  )
+  assert.equal(placed.status, 201)
+  const order = placed.data.order
+  assert.equal(order.paymentId, 'bca')
+  assert.equal(order.paymentStatus, 'pending')
+  assert.match(order.paymentCode, /^\d{8,}$/) // kode VA simulasi
+
+  // Kotak keluar berisi Email + WhatsApp simulasi, dengan versi bahasa Inggris.
+  assert.equal((await guest.get('/api/outbox')).status, 401)
+  const outbox1 = await buyer.get('/api/outbox')
+  assert.equal(outbox1.status, 200)
+  assert.equal(outbox1.data.simulated, true)
+  const created = outbox1.data.messages.filter((message) => message.orderId === order.id)
+  assert.equal(created.length, 2)
+  assert.deepEqual(created.map((message) => message.channel).sort(), ['email', 'whatsapp'])
+  for (const message of created) {
+    assert.equal(message.simulated, true)
+    assert.equal(message.template, 'order_created')
+    assert.ok(message.subject && message.subjectEn && message.subjectEn !== message.subject)
+    assert.match(message.body, /^Halo /)
+    assert.match(message.bodyEn, /^Hello /)
+    assert.match(message.bodyEn, /Simulation mode|Simulated WhatsApp/i)
+    assert.ok(message.subjectEn.includes(order.id))
+  }
+  const wa = created.find((message) => message.channel === 'whatsapp')
+  assert.ok(!wa.recipient.includes('0812-7000-8000'), 'nomor WhatsApp harus disamarkan')
+  assert.ok(wa.recipient.includes('•'))
+  assert.match(wa.bodyEn, /Payment method: BCA Virtual Account/i)
+
+  // Hanya admin yang dapat mengonfirmasi pembayaran.
+  assert.equal((await guest.patch(`/api/admin/orders/${order.id}/payment`, { paid: true })).status, 401)
+  assert.equal((await buyer.patch(`/api/admin/orders/${order.id}/payment`, { paid: true })).status, 403)
+  assert.equal((await adminClient.patch('/api/admin/orders/TIDAK-ADA/payment', { paid: true })).status, 404)
+
+  const paid = await adminClient.patch(`/api/admin/orders/${order.id}/payment`, { paid: true })
+  assert.equal(paid.status, 200)
+  assert.equal(paid.data.order.paymentStatus, 'paid')
+  assert.ok(paid.data.order.paidAt)
+  const payEvent = paid.data.order.events.at(-1)
+  assert.equal(payEvent.status, 'processing')
+  assert.match(payEvent.note, /dikonfirmasi lunas \(simulasi\)/)
+
+  // Notifikasi in-app + Email/WhatsApp pembayaran diterima.
+  const inbox = (await buyer.get('/api/notifications')).data
+  const paidNotif = inbox.notifications.find((item) => item.title === `Pembayaran pesanan ${order.id} diterima`)
+  assert.ok(paidNotif, 'notifikasi pembayaran diterima harus dibuat')
+  assert.ok(paidNotif.message.includes('BCA Virtual Account'))
+  const outbox2 = (await buyer.get('/api/outbox')).data.messages
+  const paidMessages = outbox2.filter((message) => message.orderId === order.id && message.template === 'payment_paid')
+  assert.equal(paidMessages.length, 2)
+  assert.deepEqual(paidMessages.map((message) => message.channel).sort(), ['email', 'whatsapp'])
+  assert.ok(paidMessages.every((message) => message.subject.includes('Pembayaran')))
+  assert.ok(paidMessages.every((message) => message.subjectEn.includes('Payment')))
+  assert.ok(paidMessages.every((message) => message.bodyEn.includes('has been received')))
+
+  // Idempoten: tidak bisa menandai lunas dua kali atau mengembalikan yang belum lunas.
+  assert.equal((await adminClient.patch(`/api/admin/orders/${order.id}/payment`, { paid: true })).status, 409)
+  const reverted = await adminClient.patch(`/api/admin/orders/${order.id}/payment`, { paid: false })
+  assert.equal(reverted.status, 200)
+  assert.equal(reverted.data.order.paymentStatus, 'pending')
+  assert.equal(reverted.data.order.paidAt, null)
+  assert.match(reverted.data.order.events.at(-1).note, /dikembalikan ke menunggu pembayaran/)
+  assert.equal((await adminClient.patch(`/api/admin/orders/${order.id}/payment`, { paid: false })).status, 409)
+
+  // Lunas kembali untuk dipakai laporan penjualan.
+  const paidAgain = await adminClient.patch(`/api/admin/orders/${order.id}/payment`, { paid: true })
+  assert.equal(paidAgain.status, 200)
+  assert.equal(paidAgain.data.order.paymentStatus, 'paid')
+})
+
+test('resi: dibuat otomatis saat dikirim, dapat ditimpa resi kurir, dan ditolak bila tidak valid', async () => {
+  const buyer = await registerClient('Resi Buyer', 'resi.buyer@example.com')
+  const adminClient = await loginClient('admin@kana.id', 'admin123')
+  const products = await catalogFor(buyer)
+  const mira = products.find((product) => product.id === 'mira-round-sunglasses')
+  const placeOrder = (courier) =>
+    buyer.post(
+      '/api/orders',
+      orderPayload([{ productId: mira.id, color: mira.colors[0].name, qty: 1 }], { courier, paymentId: 'qris' }),
+    )
+
+  // Pesanan 1: resi otomatis mengikuti awalan kurir JNE.
+  const first = (await placeOrder('jne')).data.order
+  assert.equal(first.trackingNumber, '')
+  assert.equal((await buyer.patch(`/api/admin/orders/${first.id}/status`, { status: 'packed' })).status, 403)
+  assert.equal((await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'shipped' })).status, 409)
+
+  const packed = await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'packed' })
+  assert.equal(packed.status, 200)
+  assert.equal(packed.data.order.status, 'packed')
+  assert.equal(packed.data.order.trackingNumber, '')
+
+  const shipped = await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'shipped' })
+  assert.equal(shipped.status, 200)
+  const resi = shipped.data.order.trackingNumber
+  assert.match(resi, /^JNE\d{11}$/)
+  assert.equal(shipped.data.order.status, 'shipped')
+  assert.ok(shipped.data.order.shippedAt)
+  assert.equal(shipped.data.order.events.at(-1).note, `Pesanan telah diserahkan ke kurir. Nomor resi: ${resi}.`)
+
+  // Email & WhatsApp simulasi pengiriman memuat resi dan versi Inggris.
+  const shippedMessages = (await buyer.get('/api/outbox')).data.messages.filter(
+    (message) => message.orderId === first.id && message.template === 'order_shipped',
+  )
+  assert.equal(shippedMessages.length, 2)
+  const shippedEmail = shippedMessages.find((message) => message.channel === 'email')
+  assert.equal(shippedEmail.subject, `Pesanan ${first.id} dikirim · Resi ${resi} — KANA`)
+  assert.equal(shippedEmail.subjectEn, `Order ${first.id} shipped · Tracking ${resi} — KANA`)
+  assert.ok(shippedEmail.body.includes(`Nomor resi: ${resi}.`))
+  assert.ok(shippedEmail.bodyEn.includes(`Tracking number: ${resi}.`))
+  assert.ok(shippedMessages.every((message) => /simulat/i.test(message.bodyEn)))
+
+  // Dikirim → selesai; resi tetap tersimpan; transisi mundur ditolak.
+  assert.equal((await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'shipped' })).status, 409)
+  assert.equal((await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'packed' })).status, 409)
+  const completed = await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'completed' })
+  assert.equal(completed.status, 200)
+  assert.equal(completed.data.order.status, 'completed')
+  assert.equal(completed.data.order.trackingNumber, resi)
+  assert.equal((await adminClient.patch(`/api/admin/orders/${first.id}/status`, { status: 'completed' })).status, 409)
+
+  // Pesanan 2: validasi & penimpaan resi oleh Admin (huruf kecil → kapital).
+  const second = (await placeOrder('sicepat')).data.order
+  assert.equal((await adminClient.patch(`/api/admin/orders/${second.id}/status`, { status: 'packed' })).status, 200)
+  for (const badResi of ['!!', 'ABC', 'resi@dengan#simbol', 'A'.repeat(31)]) {
+    const rejected = await adminClient.patch(`/api/admin/orders/${second.id}/status`, {
+      status: 'shipped',
+      trackingNumber: badResi,
+    })
+    assert.equal(rejected.status, 422, `resi ${JSON.stringify(badResi)} seharusnya ditolak`)
+    assert.match(rejected.data.error, /Nomor resi/)
+  }
+  const stillPacked = (await adminClient.get(`/api/admin/orders/${second.id}`)).data.order
+  assert.equal(stillPacked.status, 'packed')
+  assert.equal(stillPacked.trackingNumber, '')
+
+  const overridden = await adminClient.patch(`/api/admin/orders/${second.id}/status`, {
+    status: 'shipped',
+    trackingNumber: '  jne-abc12345 ',
+  })
+  assert.equal(overridden.status, 200)
+  assert.equal(overridden.data.order.trackingNumber, 'JNE-ABC12345')
+  assert.equal(overridden.data.order.events.at(-1).note, 'Pesanan telah diserahkan ke kurir. Nomor resi: JNE-ABC12345.')
+  assert.ok(overridden.data.order.events.at(-1).note.length > 0)
+})
+
+test('ulasan pembeli: validasi, foto data-URL, ulasan terverifikasi, upsert satu per produk, dan hapus', async () => {
+  const guest = makeClient()
+  const adminClient = await loginClient('admin@kana.id', 'admin123')
+  const buyer = await registerClient('Ulas Buyer', 'ulas.buyer@example.com')
+  const other = await registerClient('Ulas Lain', 'ulas.lain@example.com')
+  const products = await catalogFor(buyer)
+  const mira = products.find((product) => product.id === 'mira-round-sunglasses')
+  assert.ok(mira && mira.stock >= 1)
+  const baseRating = mira.rating
+  const baseReviews = mira.reviews
+  const reviewUrl = `/api/products/${mira.id}/reviews`
+
+  const expectedAverage = (ratings) => {
+    const total = baseReviews + ratings.length
+    const sum = ratings.reduce((acc, value) => acc + value, 0)
+    return total > 0 ? Math.round(((baseRating * baseReviews + sum) / total) * 10) / 10 : 0
+  }
+
+  // Publik: daftar kosong + ringkasan rating katalog; tamu tidak bisa mengulas.
+  const initial = await guest.get(reviewUrl)
+  assert.equal(initial.status, 200)
+  assert.deepEqual(initial.data.reviews, [])
+  assert.equal(initial.data.summary.written, 0)
+  assert.equal(initial.data.summary.average, baseRating)
+  assert.equal(initial.data.summary.count, baseReviews)
+  assert.equal(initial.data.canReview, false)
+  assert.equal(initial.data.hasPurchased, false)
+  assert.equal((await guest.post('/api/reviews', { productId: mira.id, rating: 5, body: 'Ulasan tamu yang cukup panjang.' })).status, 401)
+  assert.equal((await adminClient.post('/api/reviews', { productId: mira.id, rating: 5, body: 'Admin tidak boleh mengulas.' })).status, 403)
+  assert.equal((await buyer.delete(`/api/reviews/${mira.id}`)).status, 404)
+  assert.equal((await buyer.get('/api/products/tidak-ada/reviews')).status, 404)
+
+  // Validasi input.
+  const noRating = await buyer.post('/api/reviews', { productId: mira.id, rating: 0, body: 'pendek' })
+  assert.equal(noRating.status, 422)
+  assert.ok(noRating.data.errors.rating)
+  assert.ok(noRating.data.errors.body)
+  const unknownProduct = await buyer.post('/api/reviews', { productId: 'tidak-ada', rating: 5, body: 'Produk tidak ada di katalog.' })
+  assert.equal(unknownProduct.status, 404)
+  const badPhotoUrl = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    body: 'Ulasan dengan tautan foto yang bukan data URL.',
+    photos: ['https://example.com/foto.jpg'],
+  })
+  assert.equal(badPhotoUrl.status, 422)
+  assert.match(badPhotoUrl.data.errors.photos, /JPG, PNG, atau WebP/)
+  const badPhotoType = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    body: 'Ulasan dengan tipe gambar yang tidak didukung.',
+    photos: ['data:image/gif;base64,R0lGODlhAQABAAAAACw='],
+  })
+  assert.equal(badPhotoType.status, 422)
+  const wrongPhotoShape = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    body: 'Ulasan dengan format foto yang salah.',
+    photos: 'bukan-array',
+  })
+  assert.equal(wrongPhotoShape.status, 422)
+  const tooManyPhotos = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    body: 'Ulasan dengan empat foto sekaligus.',
+    photos: [TINY_PNG, TINY_PNG, TINY_WEBP, TINY_PNG],
+  })
+  assert.equal(tooManyPhotos.status, 422)
+  assert.match(tooManyPhotos.data.errors.photos, /Maksimal 3 foto/)
+  const bigPhoto = `data:image/jpeg;base64,${Buffer.alloc(460000, 7).toString('base64')}`
+  const oversized = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    body: 'Ulasan dengan foto yang melebihi batas ukuran.',
+    photos: [bigPhoto],
+  })
+  assert.equal(oversized.status, 422)
+  assert.match(oversized.data.errors.photos, /450 KB/)
+
+  // Pembeli yang belum membeli tetap bisa mengulas, tetapi belum "terverifikasi".
+  const created = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 4,
+    title: '  Ringan   dan stylish ',
+    body: 'Kacamata ini ringan dipakai seharian dan pelindung UV-nya terasa nyaman.',
+    color: mira.colors[0].name,
+    photos: [TINY_PNG, TINY_WEBP],
+  })
+  assert.equal(created.status, 201)
+  assert.equal(created.data.created, true)
+  assert.equal(created.data.verified, false)
+  assert.equal(created.data.reviews.length, 1)
+  const mine = created.data.reviews[0]
+  assert.equal(mine.mine, true)
+  assert.equal(mine.verified, false)
+  assert.equal(mine.authorName, 'Ulas Buyer')
+  assert.equal(mine.rating, 4)
+  assert.equal(mine.title, 'Ringan dan stylish')
+  assert.deepEqual(mine.photos, [TINY_PNG, TINY_WEBP])
+  assert.equal(created.data.summary.written, 1)
+  assert.equal(created.data.summary.withPhotos, 1)
+  assert.equal(created.data.summary.verifiedCount, 0)
+  assert.equal(created.data.summary.distribution[4], 1)
+  assert.equal(created.data.canReview, true)
+  assert.equal(created.data.hasPurchased, false)
+  assert.equal(created.data.product.rating, expectedAverage([4]))
+  assert.equal(created.data.product.reviews, baseReviews + 1)
+  const catalogAfterCreate = (await catalogFor(guest)).find((product) => product.id === mira.id)
+  assert.equal(catalogAfterCreate.rating, expectedAverage([4]))
+  assert.equal(catalogAfterCreate.reviews, baseReviews + 1)
+
+  // Sebelum membeli, mengirim ulang memperbarui ulasan yang sama (bukan duplikat).
+  const updated = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    title: 'Mantap',
+    body: 'Setelah dipakai beberapa hari, kacamatanya tetap nyaman dan tidak longgar.',
+    photos: [],
+  })
+  assert.equal(updated.status, 200)
+  assert.equal(updated.data.created, false)
+  assert.equal(updated.data.verified, false)
+  assert.equal(updated.data.reviews.length, 1)
+  assert.equal(updated.data.reviews[0].rating, 5)
+  assert.deepEqual(updated.data.reviews[0].photos, [])
+  assert.equal(updated.data.summary.distribution[4], 0)
+  assert.equal(updated.data.summary.distribution[5], 1)
+  assert.equal(updated.data.summary.withPhotos, 0)
+  assert.equal(updated.data.product.rating, expectedAverage([5]))
+
+  // Setelah membeli produk, ulasan yang sama otomatis menjadi terverifikasi.
+  const bought = await buyer.post(
+    '/api/orders',
+    orderPayload([{ productId: mira.id, color: mira.colors[0].name, qty: 1 }]),
+  )
+  assert.equal(bought.status, 201)
+  const verified = await buyer.post('/api/reviews', {
+    productId: mira.id,
+    rating: 3,
+    title: 'Cukup',
+    body: 'Pelindung UV bagus, tetapi engsel terasa sedikit lebih kaku dari perkiraan saya.',
+    color: mira.colors[0].name,
+  })
+  assert.equal(verified.status, 200)
+  assert.equal(verified.data.created, false)
+  assert.equal(verified.data.verified, true)
+  assert.equal(verified.data.hasPurchased, true)
+  assert.equal(verified.data.reviews.length, 1)
+  assert.equal(verified.data.reviews[0].verified, true)
+  assert.equal(verified.data.summary.verifiedCount, 1)
+  assert.equal(verified.data.product.rating, expectedAverage([3]))
+
+  // Ulasan pembeli lain terpisah dan tidak dapat saling menghapus.
+  const second = await other.post('/api/reviews', {
+    productId: mira.id,
+    rating: 5,
+    body: 'Pengalaman belanja yang menyenangkan, pengiriman cepat dan rapi.',
+  })
+  assert.equal(second.status, 201)
+  assert.equal(second.data.verified, false)
+  assert.equal(second.data.reviews.length, 2)
+  assert.equal(second.data.reviews.find((review) => review.authorName === 'Ulas Buyer').mine, false)
+  assert.equal(second.data.reviews.find((review) => review.authorName === 'Ulas Lain').mine, true)
+  assert.equal(second.data.product.rating, expectedAverage([3, 5]))
+  assert.equal(second.data.hasPurchased, false)
+
+  const otherList = (await buyer.get(reviewUrl)).data
+  assert.equal(otherList.reviews.length, 2)
+  assert.equal(otherList.reviews.filter((review) => review.mine).length, 1)
+
+  // Hapus ulasan sendiri → rating kembali ke basis katalog.
+  const removedOther = await other.delete(`/api/reviews/${mira.id}`)
+  assert.equal(removedOther.status, 200)
+  assert.equal(removedOther.data.deleted, true)
+  assert.equal(removedOther.data.reviews.length, 1)
+  assert.equal(removedOther.data.product.rating, expectedAverage([3]))
+
+  const removedMine = await buyer.delete(`/api/reviews/${mira.id}`)
+  assert.equal(removedMine.status, 200)
+  assert.equal(removedMine.data.reviews.length, 0)
+  assert.equal(removedMine.data.summary.written, 0)
+  assert.equal(removedMine.data.summary.verifiedCount, 0)
+  assert.equal(removedMine.data.product.rating, baseRating)
+  assert.equal(removedMine.data.product.reviews, baseReviews)
+  assert.equal((await buyer.delete(`/api/reviews/${mira.id}`)).status, 404)
+  const restored = (await catalogFor(guest)).find((product) => product.id === mira.id)
+  assert.equal(restored.rating, baseRating)
+  assert.equal(restored.reviews, baseReviews)
+})
+
+test('laporan admin: rentang 7/14/30 hari, konsistensi dengan pesanan, dan khusus admin', async () => {
+  const guest = makeClient()
+  const adminClient = await loginClient('admin@kana.id', 'admin123')
+  const buyer = await registerClient('Lapor Buyer', 'lapor.buyer@example.com')
+
+  assert.equal((await guest.get('/api/admin/reports')).status, 401)
+  assert.equal((await buyer.get('/api/admin/reports')).status, 403)
+
+  const seven = await adminClient.get('/api/admin/reports?days=7')
+  assert.equal(seven.status, 200)
+  const report = seven.data
+  assert.equal(report.rangeDays, 7)
+  assert.equal(report.series.length, 7)
+  assert.ok(report.generatedAt)
+  assert.equal(report.series.at(-1).date, jakartaTodayKey())
+  for (const point of report.series) {
+    assert.match(point.date, /^\d{4}-\d{2}-\d{2}$/)
+    assert.ok(point.label)
+    assert.ok(point.revenue >= 0 && point.orders >= 0 && point.units >= 0)
+  }
+  assert.equal(
+    report.series.reduce((sum, point) => sum + point.orders, 0),
+    report.summary.orders,
+  )
+  assert.equal(
+    report.series.reduce((sum, point) => sum + point.revenue, 0),
+    report.summary.revenue,
+  )
+
+  // Bandingkan dengan daftar pesanan resmi admin.
+  const all = (await adminClient.get('/api/admin/orders')).data.orders
+  const valid = all.filter((order) => order.status !== 'cancelled')
+  const cancelled = all.filter((order) => order.status === 'cancelled')
+  const sum = (list, pick) => list.reduce((acc, item) => acc + pick(item), 0)
+
+  assert.equal(report.summary.orders, valid.length)
+  assert.equal(report.summary.revenue, sum(valid, (order) => order.total))
+  assert.equal(report.summary.units, sum(valid, (order) => order.itemCount))
+  assert.equal(report.summary.cancelledOrders, cancelled.length)
+  assert.equal(report.summary.cancelledValue, sum(cancelled, (order) => order.total))
+  assert.equal(
+    report.summary.averageOrderValue,
+    valid.length > 0 ? Math.round(report.summary.revenue / valid.length) : 0,
+  )
+  assert.equal(report.summary.customers, new Set(valid.map((order) => order.userId)).size)
+  assert.equal(
+    report.summary.totalDiscount,
+    sum(valid, (order) => order.discount + order.shippingDiscount),
+  )
+  assert.equal(
+    report.summary.pendingPaymentOrders,
+    valid.filter((order) => order.paymentId !== 'cod' && order.paymentStatus !== 'paid').length,
+  )
+  assert.equal(
+    report.summary.freeShippingOrders,
+    valid.filter((order) => order.shippingCost === 0).length,
+  )
+  for (const status of ['processing', 'packed', 'shipped', 'completed', 'cancelled']) {
+    assert.equal(
+      report.statusBreakdown[status],
+      all.filter((order) => order.status === status).length,
+      `statusBreakdown.${status}`,
+    )
+  }
+  assert.equal(
+    Object.values(report.statusBreakdown).reduce((acc, value) => acc + value, 0),
+    all.length,
+  )
+
+  // Rincian pembayaran, promo, dan produk terlaris.
+  assert.equal(sum(report.paymentBreakdown, (entry) => entry.orders), valid.length)
+  assert.equal(sum(report.paymentBreakdown, (entry) => entry.revenue), report.summary.revenue)
+  assert.ok(report.paymentBreakdown.every((entry) => entry.id && entry.label && entry.orders > 0))
+  const kana10 = report.promos.find((entry) => entry.code === 'KANA10')
+  assert.ok(kana10, 'KANA10 harus tercatat di laporan promo')
+  assert.ok(kana10.uses >= 1 && kana10.discount > 0 && kana10.revenue > 0)
+  assert.ok(kana10.label)
+  assert.ok(report.promos.some((entry) => entry.code === 'GRATISONGKIR' && entry.uses >= 1))
+  assert.ok(report.topProducts.length > 0 && report.topProducts.length <= 6)
+  for (let index = 1; index < report.topProducts.length; index += 1) {
+    assert.ok(report.topProducts[index - 1].revenue >= report.topProducts[index].revenue)
+  }
+  assert.ok(report.topProducts.every((entry) => entry.productId && entry.name && entry.units > 0))
+
+  // Kesehatan stok dihitung dari katalog aktif saat ini.
+  const catalog = (await adminClient.get('/api/products?scope=all')).data.products
+  const active = catalog.filter((product) => product.status === 'active')
+  assert.equal(report.summary.activeProducts, active.length)
+  assert.equal(report.summary.draftProducts, catalog.length - active.length)
+  assert.equal(report.summary.outOfStock, active.filter((product) => product.stock <= 0).length)
+  assert.equal(
+    report.summary.lowStock,
+    active.filter((product) => product.stock > 0 && product.stock <= 5).length,
+  )
+  assert.equal(
+    report.summary.inventoryValue,
+    sum(active, (product) => product.price * Math.max(0, product.stock)),
+  )
+  assert.equal(report.summary.totalCatalogUnits, sum(active, (product) => Math.max(0, product.stock)))
+  assert.ok(report.lowStock.length <= 8)
+  assert.ok(report.lowStock.every((product) => product.stock <= 5))
+  for (let index = 1; index < report.lowStock.length; index += 1) {
+    assert.ok(report.lowStock[index - 1].stock <= report.lowStock[index].stock)
+  }
+
+  // Rentang lain & nilai tidak dikenal.
+  const thirty = (await adminClient.get('/api/admin/reports?days=30')).data
+  assert.equal(thirty.rangeDays, 30)
+  assert.equal(thirty.series.length, 30)
+  assert.equal(thirty.summary.orders, report.summary.orders)
+  const fourteen = (await adminClient.get('/api/admin/reports?days=14')).data
+  assert.equal(fourteen.rangeDays, 14)
+  assert.equal(fourteen.series.length, 14)
+  const fallback = (await adminClient.get('/api/admin/reports?days=999')).data
+  assert.equal(fallback.rangeDays, 14)
+  assert.equal(fallback.series.length, 14)
+
+  // Laporan agregat tidak membocorkan email atau data pribadi pembeli.
+  assert.ok(!JSON.stringify(report).includes('@'))
 })

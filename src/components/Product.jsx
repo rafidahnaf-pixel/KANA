@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import ProductPurchase from './ProductPurchase'
 import ProductCard from './ProductCard'
+import ProductReviews from './ProductReviews'
 import Reveal from './Reveal'
 import { getCategoryLabel } from '../data/products'
 import { useCatalog } from '../context/CatalogContext'
 import { useAuth } from '../context/AuthContext'
+import { useI18n } from '../context/I18nContext'
 import { pushRecent } from '../lib/recent'
 import { classNames } from '../lib/utils'
 
@@ -20,8 +22,9 @@ export default function Product({
   watches,
   sizes,
 }) {
-  const { getBySlug, getById, getRelated } = useCatalog()
+  const { getBySlug, getById, getRelated, visibleProducts, refresh } = useCatalog()
   const { user } = useAuth()
+  const { t, isEn } = useI18n()
   const product = getBySlug(slug)
   const [activeImage, setActiveImage] = useState(0)
   const [recentIds, setRecentIds] = useState([])
@@ -44,20 +47,19 @@ export default function Product({
   if (!product) {
     return (
       <div className="container not-found">
-        <span className="eyebrow">404 — Tidak Ditemukan</span>
+        <span className="eyebrow">{t('404 — Tidak Ditemukan')}</span>
         <h1 className="not-found__title">
-          Produk ini sudah <em>tidak tersedia.</em>
+          {t('Produk ini sudah')} <em>{t('tidak tersedia.')}</em>
         </h1>
         <p>
-          Mungkin koleksinya telah berganti atau tautan yang Anda buka tidak lengkap. Jelajahi koleksi
-          kami yang lain — kami yakin Anda akan menemukan sesuatu yang cocok.
+          {t('Mungkin koleksinya telah berganti atau tautan yang Anda buka tidak lengkap. Jelajahi koleksi kami yang lain — kami yakin Anda akan menemukan sesuatu yang cocok.')}
         </p>
         <div className="not-found__actions">
           <a href="#/shop" className="btn btn--primary btn--lg">
-            Jelajahi Koleksi
+            {t('Jelajahi Koleksi')}
           </a>
           <a href="#/" className="btn btn--outline btn--lg">
-            Kembali ke Beranda
+            {t('Kembali ke Beranda')}
           </a>
         </div>
       </div>
@@ -70,7 +72,15 @@ export default function Product({
     .map((id) => getById(id))
     .filter((item) => item && item.status === 'active' && item.id !== product.id)
     .slice(0, 4)
-  const categoryLabel = getCategoryLabel(product.category)
+  // "Mungkin kamu juga suka": rekomendasi lintas kategori yang saling melengkapi,
+  // diurutkan dari rating kolektif lalu kedekatan harga dengan produk yang sedang dilihat.
+  const crossSell = visibleProducts
+    .filter((item) => item.id !== product.id && item.category !== product.category && item.stock > 0)
+    .map((item) => ({ item, score: (Number(item.rating) || 0) * Math.log10((Number(item.reviews) || 0) + 10) }))
+    .sort((a, b) => b.score - a.score || Math.abs(a.item.price - product.price) - Math.abs(b.item.price - product.price))
+    .slice(0, 4)
+    .map((entry) => entry.item)
+  const categoryLabel = getCategoryLabel(product.category, isEn)
   const images = product.images
   const currentImage = images[Math.min(activeImage, images.length - 1)] || images[0]
 
@@ -78,7 +88,7 @@ export default function Product({
     <div className="pdp">
       <div className="container">
         <nav className="breadcrumb pdp__breadcrumb" aria-label="Breadcrumb">
-          <a href="#/">Beranda</a>
+          <a href="#/">{t('Beranda')}</a>
           <span aria-hidden="true">/</span>
           <a href={`#/shop?category=${product.category}`}>{categoryLabel}</a>
           <span aria-hidden="true">/</span>
@@ -91,7 +101,7 @@ export default function Product({
               <img
                 key={currentImage}
                 src={currentImage}
-                alt={`${product.name} — tampilan ${activeImage + 1}`}
+                alt={`${product.name} — ${t('tampilan')} ${activeImage + 1}`}
                 fetchPriority="high"
                 decoding="async"
               />
@@ -111,19 +121,19 @@ export default function Product({
               </div>
               <a href="#/shop" className="pdp__back">
                 <ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />
-                Semua produk
+                {t('Semua produk')}
               </a>
             </div>
 
             {images.length > 1 ? (
-              <div className="pdp__thumbs" role="group" aria-label="Pilih foto produk">
+              <div className="pdp__thumbs" role="group" aria-label={t('Pilih foto produk')}>
                 {images.map((image, index) => (
                   <button
                     key={image}
                     type="button"
                     className={classNames('pdp__thumb', index === activeImage && 'is-active')}
                     onClick={() => setActiveImage(index)}
-                    aria-label={`Tampilkan foto ${index + 1} dari ${images.length}`}
+                    aria-label={`${t('Tampilkan foto')} ${index + 1} ${t('dari')} ${images.length}`}
                     aria-pressed={index === activeImage}
                   >
                     <img src={image} alt="" aria-hidden="true" loading="lazy" decoding="async" />
@@ -132,8 +142,8 @@ export default function Product({
               </div>
             ) : (
               <p className="pdp__gallery-note">
-                <span aria-hidden="true">✦</span> Setiap potong difoto apa adanya. Variasi tekstur alami
-                adalah bagian dari karakter bahan.
+                <span aria-hidden="true">✦</span>{' '}
+                {t('Setiap potong difoto apa adanya. Variasi tekstur alami adalah bagian dari karakter bahan.')}
               </p>
             )}
           </div>
@@ -153,18 +163,53 @@ export default function Product({
         </div>
       </div>
 
+      <ProductReviews product={product} onCatalogRefresh={() => refresh().catch(() => {})} />
+
+      {crossSell.length > 0 ? (
+        <section className="section pdp__crosssell" aria-labelledby="crosssell-title">
+          <div className="container">
+            <div className="section-head">
+              <Reveal className="section-head__main">
+                <span className="eyebrow">{t('Rekomendasi untuk Anda')}</span>
+                <h2 id="crosssell-title" className="section-title">
+                  {t('Mungkin kamu juga')} <em>{t('suka.')}</em>
+                </h2>
+              </Reveal>
+              <Reveal className="section-head__aside" delay={100}>
+                <a href="#/shop" className="link-arrow">
+                  {t('Jelajahi semua koleksi')}
+                </a>
+              </Reveal>
+            </div>
+            <div className="products-grid products-grid--related">
+              {crossSell.map((item, index) => (
+                <Reveal key={item.id} delay={(index % 4) * 70}>
+                  <ProductCard
+                    product={item}
+                    wished={wishlist.includes(item.id)}
+                    onToggleWishlist={onToggleWishlist}
+                    onQuickView={onQuickView}
+                    onQuickAdd={onQuickAdd}
+                  />
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <section className="section pdp__related" aria-labelledby="related-title">
         <div className="container">
           <div className="section-head">
             <Reveal className="section-head__main">
-              <span className="eyebrow">Lengkapi Gaya Anda</span>
+              <span className="eyebrow">{t('Lengkapi Gaya Anda')}</span>
               <h2 id="related-title" className="section-title">
-                Dipadukan dengan <em>baik.</em>
+                {t('Padukan dengan')} <em>{t('baik.')}</em>
               </h2>
             </Reveal>
             <Reveal className="section-head__aside" delay={100}>
               <a href={`#/shop?category=${product.category}`} className="link-arrow">
-                Lihat semua {categoryLabel.toLowerCase()}
+                {t('Lihat semua')} {categoryLabel.toLowerCase()}
               </a>
             </Reveal>
           </div>
@@ -190,14 +235,14 @@ export default function Product({
           <div className="container">
             <div className="section-head">
               <Reveal className="section-head__main">
-                <span className="eyebrow">Baru Dilihat</span>
+                <span className="eyebrow">{t('Baru Dilihat')}</span>
                 <h2 id="recent-title" className="section-title">
-                  Kembali ke yang <em>sempat Anda lihat.</em>
+                  {t('Kembali ke yang')} <em>{t('sempat Anda lihat.')}</em>
                 </h2>
               </Reveal>
               <Reveal className="section-head__aside" delay={100}>
                 <a href="#/shop" className="link-arrow">
-                  Jelajahi semua koleksi
+                  {t('Jelajahi semua koleksi')}
                 </a>
               </Reveal>
             </div>

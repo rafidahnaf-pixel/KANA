@@ -15,9 +15,11 @@ import {
   UserRound,
 } from 'lucide-react'
 import Logo from './Logo'
+import LanguageToggle from './LanguageToggle'
 import { buildShopUrl, useEscape } from '../hooks'
 import { useAuth } from '../context/AuthContext'
 import { useCatalog } from '../context/CatalogContext'
+import { useI18n } from '../context/I18nContext'
 
 const NAV_LINKS = [
   { key: 'new', label: 'Baru', href: buildShopUrl({ sort: 'newest' }) },
@@ -66,6 +68,7 @@ export default function Header({
 }) {
   const { user } = useAuth()
   const { getBySlug } = useCatalog()
+  const { t } = useI18n()
   const [scrolled, setScrolled] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const menuRef = useRef(null)
@@ -119,10 +122,10 @@ export default function Header({
         <div className="container announce__inner">
           <span className="announce__note">
             <Sparkles size={13} strokeWidth={1.8} aria-hidden="true" />
-            Gratis pengiriman untuk pesanan di atas Rp1.500.000
+            {t('Gratis pengiriman untuk pesanan di atas Rp1.500.000')}
           </span>
           <a className="announce__link" href="#/shop?sort=newest">
-            Koleksi terbaru
+            {t('Koleksi terbaru')}
             <ArrowUpRight size={14} strokeWidth={2} aria-hidden="true" />
           </a>
         </div>
@@ -134,7 +137,7 @@ export default function Header({
             type="button"
             className="icon-btn site-header__menu"
             onClick={() => onOpen('menu')}
-            aria-label="Buka menu navigasi"
+            aria-label={t('Buka menu navigasi')}
             aria-expanded={Boolean(menuOpen)}
           >
             <Menu size={22} strokeWidth={1.6} aria-hidden="true" />
@@ -142,7 +145,7 @@ export default function Header({
 
           <Logo onClick={onLogoClick} />
 
-          <nav className="desktop-nav" aria-label="Navigasi utama">
+          <nav className="desktop-nav" aria-label={t('Navigasi utama')}>
             {NAV_LINKS.map((link) => {
               const active = activeKey === link.key
               return (
@@ -152,18 +155,19 @@ export default function Header({
                   className={`desktop-nav__link${active ? ' is-active' : ''}`}
                   aria-current={active ? 'page' : undefined}
                 >
-                  {link.label}
+                  {t(link.label)}
                 </a>
               )
             })}
           </nav>
 
           <div className="header-actions">
+            <LanguageToggle className="header-actions__lang" />
             <button
               type="button"
               className="icon-btn header-actions__search"
               onClick={() => onOpen('search')}
-              aria-label="Cari produk"
+              aria-label={t('Cari produk')}
             >
               <Search size={21} strokeWidth={1.6} aria-hidden="true" />
             </button>
@@ -175,8 +179,8 @@ export default function Header({
                 onClick={() => onOpen('notifications')}
                 aria-label={
                   unreadCount > 0
-                    ? `Buka notifikasi, ${unreadCount} belum dibaca`
-                    : 'Buka notifikasi'
+                    ? t('Buka notifikasi, {count} belum dibaca', { count: unreadCount })
+                    : t('Buka notifikasi')
                 }
                 aria-haspopup="dialog"
                 aria-expanded={notificationsOpen}
@@ -196,7 +200,7 @@ export default function Header({
                   type="button"
                   className="icon-btn header-actions__wishlist"
                   onClick={() => onOpen('wishlist')}
-                  aria-label={`Buka wishlist, ${wishlistCount} item`}
+                  aria-label={t('Buka wishlist, {count} item', { count: wishlistCount })}
                 >
                   <Heart size={21} strokeWidth={1.6} aria-hidden="true" />
                   {wishlistCount > 0 ? (
@@ -209,7 +213,7 @@ export default function Header({
                   type="button"
                   className="icon-btn"
                   onClick={() => onOpen('cart')}
-                  aria-label={`Buka tas belanja, ${cartCount} item`}
+                  aria-label={t('Buka tas belanja, {count} item', { count: cartCount })}
                 >
                   <ShoppingBag size={21} strokeWidth={1.6} aria-hidden="true" />
                   {cartCount > 0 ? (
@@ -226,10 +230,10 @@ export default function Header({
                 href="#/admin"
                 className={`header-admin-link${route.path === '/admin' ? ' is-active' : ''}`}
                 aria-current={route.path === '/admin' ? 'page' : undefined}
-                aria-label="Dasbor Admin — kelola katalog produk dan pesanan"
+                aria-label={t('Dasbor Admin — kelola katalog produk dan pesanan')}
               >
                 <LayoutDashboard size={17} strokeWidth={1.8} aria-hidden="true" />
-                <span className="header-admin-link__label">Dasbor Admin</span>
+                <span className="header-admin-link__label">{t('Dasbor Admin')}</span>
               </a>
             ) : null}
 
@@ -242,7 +246,7 @@ export default function Header({
                   onClick={() => setAccountOpen((open) => !open)}
                   aria-expanded={accountOpen}
                   aria-controls="account-pop"
-                  aria-label={`Menu akun ${user.name}, peran ${isAdmin ? 'Admin' : 'User'}`}
+                  aria-label={t('Menu akun {name}, peran {role}', { name: user.name, role: isAdmin ? 'Admin' : 'User' })}
                 >
                   <span className="account-chip__avatar" aria-hidden="true">
                     {initials}
@@ -255,7 +259,7 @@ export default function Header({
                 </button>
 
                 {accountOpen ? (
-                  <div className="account-pop" id="account-pop" aria-label="Menu akun">
+                  <div className="account-pop" id="account-pop" aria-label={t('Menu akun')}>
                     <div className="account-pop__head">
                       <span className="account-pop__avatar" aria-hidden="true">
                         {initials}
@@ -266,19 +270,19 @@ export default function Header({
                       </span>
                     </div>
                     <span className={`role-tag role-tag--${isAdmin ? 'admin' : 'user'}`}>
-                      {isAdmin ? 'Admin · Pengelola katalog' : 'User · Pembeli'}
+                      {isAdmin ? t('Admin · Pengelola katalog') : t('User · Pembeli')}
                     </span>
 
                     <div className="account-pop__links">
                       {isAdmin ? (
                         <a href="#/admin" className="account-pop__link" onClick={closeAccount}>
                           <LayoutDashboard size={16} strokeWidth={1.7} aria-hidden="true" />
-                          Dasbor Admin
+                          {t('Dasbor Admin')}
                         </a>
                       ) : (
                         <a href="#/akun" className="account-pop__link" onClick={closeAccount}>
                           <UserRound size={16} strokeWidth={1.7} aria-hidden="true" />
-                          Akun &amp; Pesanan
+                          {t('Akun & Pesanan')}
                         </a>
                       )}
                       {isUser ? (
@@ -292,7 +296,7 @@ export default function Header({
                             }}
                           >
                             <Heart size={16} strokeWidth={1.7} aria-hidden="true" />
-                            Wishlist
+                            {t('Wishlist')}
                             <span className="account-pop__count">{wishlistCount}</span>
                           </button>
                           <button
@@ -304,14 +308,14 @@ export default function Header({
                             }}
                           >
                             <ShoppingBag size={16} strokeWidth={1.7} aria-hidden="true" />
-                            Tas Belanja
+                            {t('Tas Belanja')}
                             <span className="account-pop__count">{cartCount}</span>
                           </button>
                         </>
                       ) : (
                         <a href="#/shop" className="account-pop__link" onClick={closeAccount}>
                           <Package size={16} strokeWidth={1.7} aria-hidden="true" />
-                          Lihat Toko
+                          {t('Lihat Toko')}
                         </a>
                       )}
                       <button
@@ -323,7 +327,7 @@ export default function Header({
                         }}
                       >
                         <Bell size={16} strokeWidth={1.7} aria-hidden="true" />
-                        Notifikasi
+                        {t('Notifikasi')}
                         <span
                           className={`account-pop__count${unreadCount > 0 ? ' account-pop__count--alert' : ''}`}
                         >
@@ -341,7 +345,7 @@ export default function Header({
                       }}
                     >
                       <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
-                      Keluar
+                      {t('Keluar')}
                     </button>
                   </div>
                 ) : null}
@@ -350,10 +354,10 @@ export default function Header({
               <div className="header-auth">
                 <a href={loginHref} className="header-auth__login">
                   <LogIn size={16} strokeWidth={1.8} aria-hidden="true" />
-                  Masuk
+                  {t('Masuk')}
                 </a>
                 <a href={registerHref} className="btn btn--primary btn--sm header-auth__register">
-                  Daftar
+                  {t('Daftar')}
                 </a>
               </div>
             )}

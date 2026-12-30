@@ -1,14 +1,15 @@
 import { AlertTriangle, LoaderCircle, X } from 'lucide-react'
 import { useEscape, useFocusTrap } from '../hooks'
 import { classNames } from '../lib/utils'
+import { useI18n } from '../context/I18nContext'
 
 export default function ConfirmDialog({
   id = 'confirm',
-  eyebrow = 'Konfirmasi',
+  eyebrow,
   title,
   description,
-  confirmLabel = 'Hapus',
-  cancelLabel = 'Batal',
+  confirmLabel,
+  cancelLabel,
   busy = false,
   busyLabel,
   tone = 'danger',
@@ -16,6 +17,7 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const { t } = useI18n()
   const requestCancel = () => {
     if (busy) return
     onCancel()
@@ -40,7 +42,7 @@ export default function ConfirmDialog({
           type="button"
           className="overlay-close confirm__close"
           onClick={requestCancel}
-          aria-label="Tutup dialog"
+          aria-label={t('Tutup dialog')}
           disabled={busy}
           data-autofocus
         >
@@ -50,9 +52,9 @@ export default function ConfirmDialog({
         <span className="confirm__icon" aria-hidden="true">
           <Icon size={24} strokeWidth={1.6} />
         </span>
-        <span className="eyebrow eyebrow--plain">{eyebrow}</span>
+        <span className="eyebrow eyebrow--plain">{t(eyebrow || 'Konfirmasi')}</span>
         <h2 id={`${id}-title`} className="confirm__title">
-          {title}
+          {t(title || '')}
         </h2>
         <div id={`${id}-desc`} className="confirm__text">
           {description}
@@ -60,7 +62,7 @@ export default function ConfirmDialog({
 
         <div className="confirm__actions">
           <button type="button" className="btn btn--outline" onClick={requestCancel} disabled={busy}>
-            {cancelLabel}
+            {t(cancelLabel || 'Batal')}
           </button>
           <button
             type="button"
@@ -71,10 +73,10 @@ export default function ConfirmDialog({
             {busy ? (
               <>
                 <LoaderCircle size={17} strokeWidth={2} className="spin" aria-hidden="true" />
-                {busyLabel || 'Memproses…'}
+                {t(busyLabel || 'Memproses…')}
               </>
             ) : (
-              confirmLabel
+              t(confirmLabel || 'Hapus')
             )}
           </button>
         </div>

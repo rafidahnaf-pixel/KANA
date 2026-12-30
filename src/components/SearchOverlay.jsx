@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react'
 import { getCategory, getCategoryLabel } from '../data/products'
 import { useCatalog } from '../context/CatalogContext'
 import { formatIDR } from '../lib/utils'
+import { useI18n } from '../context/I18nContext'
 import { navigate, useEscape, useFocusTrap } from '../hooks'
 
 const POPULAR_QUERIES = ['Jam tangan', 'Tas', 'Kacamata', 'Perhiasan', 'Kulit']
@@ -14,6 +15,7 @@ function searchProducts(query, source) {
     const haystack = [
       product.name,
       getCategory(product.category)?.label ?? '',
+      getCategory(product.category)?.labelEn ?? '',
       product.tagline,
       product.description,
       product.badge ?? '',
@@ -27,6 +29,7 @@ function searchProducts(query, source) {
 
 export default function SearchOverlay({ onClose }) {
   const { visibleProducts, getFeatured } = useCatalog()
+  const { t, isEn } = useI18n()
   const [query, setQuery] = useState('')
   const inputRef = useRef(null)
   const trapRef = useFocusTrap(true)
@@ -63,7 +66,7 @@ export default function SearchOverlay({ onClose }) {
         className="search-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Cari produk KANA"
+        aria-label={t('Cari produk KANA')}
         tabIndex={-1}
       >
         <div className="container">
@@ -71,14 +74,14 @@ export default function SearchOverlay({ onClose }) {
             <form className="search-panel__form" onSubmit={handleSubmit} role="search">
               <Search size={24} strokeWidth={1.5} aria-hidden="true" />
               <label htmlFor="site-search" className="sr-only">
-                Cari produk
+                {t('Cari produk')}
               </label>
               <input
                 ref={inputRef}
                 id="site-search"
                 type="search"
                 autoComplete="off"
-                placeholder="Cari jam tangan, tas, kacamata…"
+                placeholder={t('Cari jam tangan, tas, kacamata…')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 data-autofocus
@@ -88,20 +91,20 @@ export default function SearchOverlay({ onClose }) {
                   type="button"
                   className="search-panel__clear"
                   onClick={() => applyQuery('')}
-                  aria-label="Bersihkan pencarian"
+                  aria-label={t('Bersihkan pencarian')}
                 >
                   <X size={18} strokeWidth={1.8} aria-hidden="true" />
                 </button>
               ) : null}
               <button type="submit" className="btn btn--primary search-panel__submit" disabled={!trimmed}>
-                Cari
+                {t('Cari')}
               </button>
             </form>
             <button
               type="button"
               className="overlay-close search-panel__close"
               onClick={onClose}
-              aria-label="Tutup pencarian"
+              aria-label={t('Tutup pencarian')}
             >
               <X size={22} strokeWidth={1.7} aria-hidden="true" />
             </button>
@@ -109,16 +112,20 @@ export default function SearchOverlay({ onClose }) {
 
           <div className="search-panel__body">
             <div className="search-panel__chips">
-              <span className="search-panel__label">Pencarian populer</span>
+              <span className="search-panel__label">{t('Pencarian populer')}</span>
               <div className="search-panel__chips-row">
                 {POPULAR_QUERIES.map((item) => (
                   <button
                     key={item}
                     type="button"
-                    className={`chip chip--soft${trimmed.toLowerCase() === item.toLowerCase() ? ' is-active' : ''}`}
-                    onClick={() => applyQuery(item)}
+                    className={`chip chip--soft${
+                      trimmed.toLowerCase() === item.toLowerCase() || trimmed.toLowerCase() === t(item).toLowerCase()
+                        ? ' is-active'
+                        : ''
+                    }`}
+                    onClick={() => applyQuery(t(item))}
                   >
-                    {item}
+                    {t(item)}
                   </button>
                 ))}
               </div>
@@ -129,10 +136,10 @@ export default function SearchOverlay({ onClose }) {
                 <div className="search-results__head">
                   <span className="search-panel__label">
                     {results.length > 0
-                      ? `${results.length} hasil untuk “${trimmed}”`
-                      : `Tidak ada hasil untuk “${trimmed}”`}
+                      ? t('{n} hasil untuk “{q}”', { n: results.length, q: trimmed })
+                      : t('Tidak ada hasil untuk “{q}”', { q: trimmed })}
                   </span>
-                  {results.length > 0 ? <span className="search-results__hint">Tekan Enter untuk melihat semua</span> : null}
+                  {results.length > 0 ? <span className="search-results__hint">{t('Tekan Enter untuk melihat semua')}</span> : null}
                 </div>
 
                 {visibleResults.length > 0 ? (
@@ -145,7 +152,7 @@ export default function SearchOverlay({ onClose }) {
                               <img src={product.images[0]} alt="" aria-hidden="true" loading="lazy" />
                             </span>
                             <span className="search-result__info">
-                              <span className="search-result__category">{getCategoryLabel(product.category)}</span>
+                              <span className="search-result__category">{getCategoryLabel(product.category, isEn)}</span>
                               <span className="search-result__name">{product.name}</span>
                               <span className="search-result__price">
                                 {formatIDR(product.price)}
@@ -160,25 +167,25 @@ export default function SearchOverlay({ onClose }) {
                       ))}
                     </ul>
                     <button type="button" className="search-results__all" onClick={handleSubmit}>
-                      Lihat semua {results.length} hasil untuk “{trimmed}”
+                      {t('Lihat semua {n} hasil untuk “{q}”', { n: results.length, q: trimmed })}
                       <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" />
                     </button>
                   </>
                 ) : (
                   <div className="search-empty">
                     <p>
-                      Coba kata kunci yang lebih umum seperti <strong>jam tangan</strong>,{' '}
-                      <strong>tas</strong>, atau <strong>emas</strong>.
+                      {t('Coba kata kunci yang lebih umum seperti')} <strong>{t('jam tangan')}</strong>,{' '}
+                      <strong>{t('tas')}</strong>, {t('atau')} <strong>{t('emas')}</strong>.
                     </p>
                     <button type="button" className="btn btn--outline" onClick={() => applyQuery('')}>
-                      Lihat Pencarian Populer
+                      {t('Lihat Pencarian Populer')}
                     </button>
                   </div>
                 )}
               </div>
             ) : (
               <div className="search-suggest">
-                <span className="search-panel__label">Paling dicari minggu ini</span>
+                <span className="search-panel__label">{t('Paling dicari minggu ini')}</span>
                 <div className="search-suggest__grid">
                   {suggestions.map((product) => (
                     <a
@@ -191,7 +198,7 @@ export default function SearchOverlay({ onClose }) {
                         <img src={product.images[0]} alt="" aria-hidden="true" loading="lazy" />
                       </span>
                       <span className="search-suggest__text">
-                        <span className="search-suggest__category">{getCategoryLabel(product.category)}</span>
+                        <span className="search-suggest__category">{getCategoryLabel(product.category, isEn)}</span>
                         <span className="search-suggest__name">{product.name}</span>
                         <span className="search-suggest__price">{formatIDR(product.price)}</span>
                       </span>

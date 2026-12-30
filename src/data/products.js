@@ -6,29 +6,37 @@ export const CATEGORIES = [
   {
     id: 'watches',
     label: 'Jam Tangan',
+    labelEn: 'Watches',
     short: 'Watches',
     description: 'Gerakan presisi, casing kokoh, dan tali yang nyaman dipakai sepanjang hari.',
+    descriptionEn: 'Precise movements, sturdy cases, and straps comfortable for all-day wear.',
     image: '/images/watch-rose-teal.jpg',
   },
   {
     id: 'bags',
     label: 'Tas',
+    labelEn: 'Bags',
     short: 'Bags',
     description: 'Kulit pilihan yang dijahit tangan, dibentuk untuk menemani rutinitas dan perjalanan.',
+    descriptionEn: 'Selected leather, hand-stitched and shaped to accompany routines and journeys.',
     image: '/images/bag-woven-tan.jpg',
   },
   {
     id: 'eyewear',
     label: 'Kacamata',
+    labelEn: 'Eyewear',
     short: 'Eyewear',
     description: 'Bingkai ringan dengan lensa pelindung UV400 untuk cahaya tropis yang terang.',
+    descriptionEn: 'Lightweight frames with UV400 protective lenses for bright tropical light.',
     image: '/images/eye-cat-eye.jpg',
   },
   {
     id: 'jewelry',
     label: 'Perhiasan',
+    labelEn: 'Jewelry',
     short: 'Jewelry',
     description: 'Logam mulia dan batu pilihan, dirancang untuk ditumpuk atau dipakai sendiri.',
+    descriptionEn: 'Precious metals and selected stones, designed to layer or wear alone.',
     image: '/images/jewel-layered.jpg',
   },
 ]
@@ -639,7 +647,11 @@ export const ALL_PRODUCT_IMAGES = Object.values(IMAGE_LIBRARY).flat()
 export const getCategory = (id) => CATEGORIES.find((c) => c.id === id)
 export const getProductBySlug = (slug) => PRODUCTS.find((p) => p.slug === slug)
 export const getProductById = (id) => PRODUCTS.find((p) => p.id === id)
-export const getCategoryLabel = (id) => getCategory(id)?.label ?? 'Koleksi'
+export const getCategoryLabel = (id, isEn = false) => {
+  const category = getCategory(id)
+  if (!category) return isEn ? 'Collection' : 'Koleksi'
+  return isEn && category.labelEn ? category.labelEn : category.label
+}
 export const getFeaturedProducts = () =>
   [...PRODUCTS].filter((p) => p.featured).sort((a, b) => a.featured - b.featured)
 export const getRelatedProducts = (product, limit = 4) => {

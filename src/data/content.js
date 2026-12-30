@@ -270,34 +270,335 @@ export const TESTIMONIALS = [
   },
 ]
 
+/* ── Pengiriman: zona provinsi × layanan × kurir × berat ────── */
+
+export const SHIPPING_COURIERS = [
+  { id: 'jne', label: 'JNE', full: 'JNE Express', multiplier: 1, trackingPrefix: 'JNE' },
+  { id: 'jnt', label: 'J&T Express', full: 'J&T Express', multiplier: 0.95, trackingPrefix: 'JP' },
+  { id: 'sicepat', label: 'SiCepat', full: 'SiCepat Ekspres', multiplier: 1.05, trackingPrefix: '005' },
+  { id: 'anteraja', label: 'AnterAja', full: 'AnterAja', multiplier: 0.92, trackingPrefix: '11' },
+]
+
+export const SHIPPING_ZONES = [
+  {
+    id: 'jabodetabek',
+    label: 'Jabodetabek',
+    labelEn: 'Greater Jakarta',
+    provinces: ['DKI Jakarta', 'Banten', 'Jawa Barat'],
+  },
+  {
+    id: 'jawa-bali',
+    label: 'Jawa & Bali',
+    labelEn: 'Java & Bali',
+    provinces: ['Jawa Tengah', 'DI Yogyakarta', 'Jawa Timur', 'Bali'],
+  },
+  {
+    id: 'sumatera-kalimantan',
+    label: 'Sumatera & Kalimantan',
+    labelEn: 'Sumatra & Kalimantan',
+    provinces: [
+      'Sumatera Utara',
+      'Sumatera Barat',
+      'Sumatera Selatan',
+      'Riau',
+      'Kepulauan Riau',
+      'Lampung',
+      'Kalimantan Barat',
+      'Kalimantan Timur',
+      'Kalimantan Selatan',
+    ],
+  },
+  {
+    id: 'indonesia-timur',
+    label: 'Sulawesi, Maluku, NT & Papua',
+    labelEn: 'Sulawesi, Maluku, Nusa Tenggara & Papua',
+    provinces: [
+      'Nusa Tenggara Barat',
+      'Nusa Tenggara Timur',
+      'Sulawesi Selatan',
+      'Sulawesi Utara',
+      'Maluku',
+      'Papua',
+      'Lainnya',
+    ],
+  },
+]
+
+/* `rates[zona] = [biaya kg pertama, tambahan per kg berikutnya]` sebelum pengali kurir.
+   Tarif JNE di Jabodetabek dipertahankan sama dengan harga lama (Reguler Rp35.000,
+   Ekspres Rp75.000, Prioritas Rp120.000) agar alur lama tetap konsisten. */
 export const SHIPPING_OPTIONS = [
   {
     id: 'reguler',
     label: 'Reguler',
+    labelEn: 'Regular',
     eta: '2–4 hari kerja',
-    desc: 'Dikirim via JNE atau SiCepat ke seluruh Indonesia.',
-    cost: (subtotal, threshold) => (subtotal >= threshold ? 0 : 35000),
+    desc: 'Ekonomis dan dapat dilacak — pilihan paling populer.',
+    descEn: 'Economical and trackable — the most popular choice.',
+    freeEligible: true,
+    rates: {
+      jabodetabek: [35000, 12000],
+      'jawa-bali': [42000, 15000],
+      'sumatera-kalimantan': [55000, 21000],
+      'indonesia-timur': [72000, 30000],
+    },
+    etaByZone: {
+      jabodetabek: '2–4 hari kerja',
+      'jawa-bali': '3–5 hari kerja',
+      'sumatera-kalimantan': '4–7 hari kerja',
+      'indonesia-timur': '5–8 hari kerja',
+    },
+    etaByZoneEn: {
+      jabodetabek: '2–4 business days',
+      'jawa-bali': '3–5 business days',
+      'sumatera-kalimantan': '4–7 business days',
+      'indonesia-timur': '5–8 business days',
+    },
+    daysByZone: { jabodetabek: 4, 'jawa-bali': 5, 'sumatera-kalimantan': 7, 'indonesia-timur': 8 },
   },
   {
     id: 'ekspres',
     label: 'Ekspres',
+    labelEn: 'Express',
     eta: '1–2 hari kerja',
     desc: 'Prioritas pengiriman dengan nomor resi yang dapat dilacak.',
-    cost: () => 75000,
+    descEn: 'Priority delivery with a trackable waybill number.',
+    rates: {
+      jabodetabek: [75000, 18000],
+      'jawa-bali': [85000, 22000],
+      'sumatera-kalimantan': [105000, 30000],
+      'indonesia-timur': [130000, 40000],
+    },
+    etaByZone: {
+      jabodetabek: '1–2 hari kerja',
+      'jawa-bali': '1–2 hari kerja',
+      'sumatera-kalimantan': '2–3 hari kerja',
+      'indonesia-timur': '3–4 hari kerja',
+    },
+    etaByZoneEn: {
+      jabodetabek: '1–2 business days',
+      'jawa-bali': '1–2 business days',
+      'sumatera-kalimantan': '2–3 business days',
+      'indonesia-timur': '3–4 business days',
+    },
+    daysByZone: { jabodetabek: 2, 'jawa-bali': 2, 'sumatera-kalimantan': 3, 'indonesia-timur': 4 },
   },
   {
     id: 'prioritas',
     label: 'Prioritas Jabodetabek',
+    labelEn: 'Jabodetabek Priority',
     eta: 'Tiba hari ini – besok',
     desc: 'Dikurir oleh mitra logistik khusus area Jabodetabek.',
-    cost: () => 120000,
+    descEn: 'Courier partner dedicated to the Greater Jakarta area.',
+    zones: ['jabodetabek'],
+    rates: { jabodetabek: [120000, 20000] },
+    etaByZone: { jabodetabek: 'Tiba hari ini – besok' },
+    etaByZoneEn: { jabodetabek: 'Arrives today – tomorrow' },
+    daysByZone: { jabodetabek: 1 },
   },
 ]
 
+/* ── Pembayaran lokal (semua simulasi) ───────────────────────── */
+
+export const COD_MAX_TOTAL = 5000000
+
+export const PAYMENT_GROUPS = [
+  { id: 'va', label: 'Transfer Virtual Account', labelEn: 'Virtual Account Transfer' },
+  { id: 'ewallet', label: 'Dompet Digital', labelEn: 'E-Wallets' },
+  { id: 'qris', label: 'QRIS', labelEn: 'QRIS' },
+  { id: 'card', label: 'Kartu Kredit / Debit', labelEn: 'Credit / Debit Card' },
+  { id: 'cod', label: 'Bayar di Tempat', labelEn: 'Cash on Delivery' },
+]
+
 export const PAYMENT_METHODS = [
-  { id: 'bca', label: 'BCA Virtual Account', desc: 'Transfer dari m-banking atau ATM BCA.' },
-  { id: 'qris', label: 'QRIS', desc: 'Scan sekali dari GoPay, OVO, DANA, atau aplikasi bank — semua mendukung QRIS.' },
-  { id: 'card', label: 'Kartu Kredit / Debit', desc: 'Visa, Mastercard, dan JCB. Cicilan 0% tersedia.' },
+  {
+    id: 'bca',
+    group: 'va',
+    label: 'BCA Virtual Account',
+    labelEn: 'BCA Virtual Account',
+    short: 'BCA VA',
+    desc: 'Transfer dari m-banking atau ATM BCA.',
+    descEn: 'Transfer via BCA mobile banking or ATM.',
+    codePrefix: '8808',
+    steps: [
+      'Buka aplikasi BCA mobile atau ATM, lalu pilih menu Transfer ke Virtual Account.',
+      'Masukkan nomor Virtual Account di samping dan pastikan nama penerima KANA — Atelier Aksesori.',
+      'Periksa nominal, lalu selesaikan pembayaran sebelum batas waktu.',
+    ],
+    stepsEn: [
+      'Open BCA mobile or an ATM and choose Transfer to Virtual Account.',
+      'Enter the Virtual Account number shown and confirm the recipient: KANA — Atelier Aksesori.',
+      'Check the amount, then complete the payment before it expires.',
+    ],
+  },
+  {
+    id: 'mandiri',
+    group: 'va',
+    label: 'Mandiri Virtual Account',
+    labelEn: 'Mandiri Virtual Account',
+    short: 'Mandiri VA',
+    desc: 'Transfer dari Livin’ by Mandiri atau ATM Mandiri.',
+    descEn: 'Transfer via Livin’ by Mandiri or a Mandiri ATM.',
+    codePrefix: '8950',
+    steps: [
+      'Buka Livin’ by Mandiri, pilih Transfer, lalu Virtual Account.',
+      'Masukkan nomor Virtual Account di samping dan pastikan penerima KANA — Atelier Aksesori.',
+      'Periksa nominal, lalu selesaikan pembayaran sebelum batas waktu.',
+    ],
+    stepsEn: [
+      'Open Livin’ by Mandiri, choose Transfer, then Virtual Account.',
+      'Enter the Virtual Account number shown and confirm the recipient: KANA — Atelier Aksesori.',
+      'Check the amount, then complete the payment before it expires.',
+    ],
+  },
+  {
+    id: 'bni',
+    group: 'va',
+    label: 'BNI Virtual Account',
+    labelEn: 'BNI Virtual Account',
+    short: 'BNI VA',
+    desc: 'Transfer dari wonder by BNI atau ATM BNI.',
+    descEn: 'Transfer via wonder by BNI or a BNI ATM.',
+    codePrefix: '8810',
+    steps: [
+      'Buka wonder by BNI, pilih Transfer, lalu Virtual Account.',
+      'Masukkan nomor Virtual Account di samping dan pastikan penerima KANA — Atelier Aksesori.',
+      'Periksa nominal, lalu selesaikan pembayaran sebelum batas waktu.',
+    ],
+    stepsEn: [
+      'Open wonder by BNI, choose Transfer, then Virtual Account.',
+      'Enter the Virtual Account number shown and confirm the recipient: KANA — Atelier Aksesori.',
+      'Check the amount, then complete the payment before it expires.',
+    ],
+  },
+  {
+    id: 'bri',
+    group: 'va',
+    label: 'BRI Virtual Account',
+    labelEn: 'BRI Virtual Account',
+    short: 'BRI VA',
+    desc: 'Transfer dari BRImo atau ATM BRI.',
+    descEn: 'Transfer via BRImo or a BRI ATM.',
+    codePrefix: '8890',
+    steps: [
+      'Buka BRImo, pilih menu BRIVA.',
+      'Masukkan nomor Virtual Account di samping dan pastikan penerima KANA — Atelier Aksesori.',
+      'Periksa nominal, lalu selesaikan pembayaran sebelum batas waktu.',
+    ],
+    stepsEn: [
+      'Open BRImo and choose the BRIVA menu.',
+      'Enter the Virtual Account number shown and confirm the recipient: KANA — Atelier Aksesori.',
+      'Check the amount, then complete the payment before it expires.',
+    ],
+  },
+  {
+    id: 'qris',
+    group: 'qris',
+    label: 'QRIS',
+    labelEn: 'QRIS',
+    short: 'QRIS',
+    desc: 'Scan sekali dari GoPay, OVO, DANA, atau aplikasi bank — semua mendukung QRIS.',
+    descEn: 'One scan from GoPay, OVO, DANA, or any bank app — all support QRIS.',
+  },
+  {
+    id: 'gopay',
+    group: 'ewallet',
+    label: 'GoPay',
+    labelEn: 'GoPay',
+    short: 'GoPay',
+    desc: 'Bayar dari saldo GoPay di aplikasi Gojek.',
+    descEn: 'Pay from your GoPay balance in the Gojek app.',
+    codePrefix: 'GPY',
+    steps: [
+      'Buka aplikasi Gojek, pilih menu GoPay, lalu Bayar.',
+      'Masukkan kode tagihan GoPay di samping, atau pindai QR pada halaman pembayaran.',
+      'Periksa nama merchant KANA — Atelier Aksesori dan nominal, lalu konfirmasi.',
+    ],
+    stepsEn: [
+      'Open the Gojek app, choose GoPay, then Pay.',
+      'Enter the GoPay billing code shown, or scan the QR on the payment page.',
+      'Confirm the merchant KANA — Atelier Aksesori and the amount, then approve.',
+    ],
+  },
+  {
+    id: 'ovo',
+    group: 'ewallet',
+    label: 'OVO',
+    labelEn: 'OVO',
+    short: 'OVO',
+    desc: 'Bayar dari saldo OVO di aplikasi OVO atau Grab.',
+    descEn: 'Pay from your OVO balance in the OVO or Grab app.',
+    codePrefix: 'OVO',
+    steps: [
+      'Buka aplikasi OVO, pilih menu Transfer, lalu ke OVO Merchant.',
+      'Masukkan kode tagihan OVO di samping sebagai nomor tujuan.',
+      'Periksa nama merchant KANA — Atelier Aksesori dan nominal, lalu konfirmasi.',
+    ],
+    stepsEn: [
+      'Open the OVO app, choose Transfer, then OVO Merchant.',
+      'Enter the OVO billing code shown as the destination number.',
+      'Confirm the merchant KANA — Atelier Aksesori and the amount, then approve.',
+    ],
+  },
+  {
+    id: 'dana',
+    group: 'ewallet',
+    label: 'DANA',
+    labelEn: 'DANA',
+    short: 'DANA',
+    desc: 'Bayar dari saldo DANA di aplikasi DANA.',
+    descEn: 'Pay from your DANA balance in the DANA app.',
+    codePrefix: 'DAN',
+    steps: [
+      'Buka aplikasi DANA, pilih menu Bayar, lalu masukkan kode tagihan DANA di samping.',
+      'Periksa nama merchant KANA — Atelier Aksesori dan nominal.',
+      'Konfirmasi pembayaran dengan PIN DANA Anda.',
+    ],
+    stepsEn: [
+      'Open the DANA app, choose Pay, then enter the DANA billing code shown.',
+      'Confirm the merchant KANA — Atelier Aksesori and the amount.',
+      'Approve the payment with your DANA PIN.',
+    ],
+  },
+  {
+    id: 'card',
+    group: 'card',
+    label: 'Kartu Kredit / Debit',
+    labelEn: 'Credit / Debit Card',
+    short: 'Card',
+    desc: 'Visa, Mastercard, dan JCB. Cicilan 0% tersedia.',
+    descEn: 'Visa, Mastercard, and JCB. 0% instalments available.',
+    steps: [
+      'Pilih bayar dengan kartu saat pesanan dikonfirmasi (simulasi, tanpa nomor kartu nyata).',
+      'Pada toko produksi, Anda akan diarahkan ke halaman aman bank penerbit untuk otentikasi 3-D Secure.',
+      'Cicilan 0% tersedia untuk kartu kredit bank tertentu dengan minimal transaksi Rp1.500.000.',
+    ],
+    stepsEn: [
+      'Choose card payment when the order is confirmed (simulation, no real card number).',
+      'In a production store you would be redirected to the issuing bank’s secure 3-D Secure page.',
+      '0% instalments are available on selected credit cards for transactions of at least Rp1,500,000.',
+    ],
+  },
+  {
+    id: 'cod',
+    group: 'cod',
+    label: 'Bayar di Tempat (COD)',
+    labelEn: 'Cash on Delivery (COD)',
+    short: 'COD',
+    desc: 'Bayar tunai ke kurir saat paket tiba. Tersedia hingga total Rp5.000.000.',
+    descEn: 'Pay cash to the courier on arrival. Available up to Rp5,000,000 total.',
+    cod: true,
+    steps: [
+      'Siapkan uang tunai sejumlah total pesanan saat kurir tiba.',
+      'Periksa paket di depan kurir sebelum menyelesaikan pembayaran.',
+      'COD simulasi: tidak ada petugas yang benar-benar menagih pembayaran.',
+    ],
+    stepsEn: [
+      'Prepare cash for the order total when the courier arrives.',
+      'Inspect the parcel in front of the courier before completing payment.',
+      'Simulated COD: no one will actually collect a real payment.',
+    ],
+  },
 ]
 
 export const PROVINCES = [
